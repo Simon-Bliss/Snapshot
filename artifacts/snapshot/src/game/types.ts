@@ -1,0 +1,80 @@
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Player {
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  alive: boolean;
+  facing: Vec2;
+  score: number;
+}
+
+export type ArrowState = "flying" | "stuck" | "recalling" | "none";
+
+export interface Arrow {
+  pos: Vec2;
+  vel: Vec2;
+  dir: Vec2;
+  state: ArrowState;
+  trail: Vec2[];
+  stuckAt: Vec2 | null;
+}
+
+export type EnemyState = "patrolling" | "chasing" | "dead";
+
+export interface Enemy {
+  pos: Vec2;
+  vel: Vec2;
+  radius: number;
+  alive: boolean;
+  state: EnemyState;
+  patrolTarget: Vec2;
+  id: number;
+}
+
+export interface Particle {
+  pos: Vec2;
+  vel: Vec2;
+  life: number;
+  maxLife: number;
+  radius: number;
+  color: string;
+  alpha: number;
+}
+
+export interface Wall extends Rect {}
+
+export type GamePhase = "playing" | "roundOver" | "paused";
+
+export interface GameState {
+  player: Player;
+  arrow: Arrow;
+  enemies: Enemy[];
+  walls: Wall[];
+  particles: Particle[];
+  phase: GamePhase;
+  shakeX: number;
+  shakeY: number;
+  shakeMagnitude: number;
+  shakeTimer: number;
+  slowMoTimer: number;
+  roundTimer: number;
+  roundOverTimer: number;
+  roundResult: "win" | "lose" | null;
+  enemyIdCounter: number;
+  keys: Set<string>;
+  mousePos: Vec2;
+  mouseDown: { left: boolean; right: boolean };
+  canShoot: boolean;
+  totalRoundsWon: number;
+}
