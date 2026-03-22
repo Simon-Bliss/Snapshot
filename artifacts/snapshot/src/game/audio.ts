@@ -87,17 +87,18 @@ export const audio = {
   },
 
   recallSnap() {
-    // Immediate sharp metallic crack — fires the instant recall is triggered
-    playNoise(0.04, 0.4, 8000, 3.0);
-    playTone(900, "square", 0.05, 0.28, 400);
-    playToneGlide(1200, 300, "sawtooth", 0.07, 0.22);
+    // Keep for API compatibility — merged into recall()
   },
 
   recall() {
-    // Deep ascending whoosh — sustained danger signal during flight back
-    playToneGlide(200, 1100, "sawtooth", 0.22, 0.28);
-    playToneGlide(100, 500, "square", 0.16, 0.16);
-    playNoise(0.14, 0.18, 3500, 1.2);
+    // Sharp crack at start (pure tones, zero allocation)
+    playTone(1100, "square", 0.04, 0.3, 600);
+    playToneGlide(1400, 200, "sawtooth", 0.06, 0.2);
+    // Ascending whoosh — no noise buffer, instant start
+    playToneGlide(220, 1200, "sawtooth", 0.2, 0.26);
+    playToneGlide(110, 550, "square", 0.14, 0.14);
+    // Delayed resonance for body
+    setTimeout(() => playTone(440, "sine", 0.1, 0.08), 80);
   },
 
   eliminate() {

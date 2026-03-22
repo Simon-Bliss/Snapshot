@@ -466,54 +466,48 @@ function drawArrowTrail(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
+  // Build the path once — one draw call per pass instead of one per segment
+  const path = new Path2D();
+  path.moveTo(trail[0].x, trail[0].y);
+  for (let i = 1; i < trail.length; i++) {
+    path.lineTo(trail[i].x, trail[i].y);
+  }
+  const head = trail[trail.length - 1];
+  const tail = trail[0];
+
   if (isRecalling) {
-    // Outer glow pass
-    for (let i = 1; i < trail.length; i++) {
-      const t = i / trail.length;
-      ctx.strokeStyle = `rgba(255, 120, 20, ${t * 0.35})`;
-      ctx.lineWidth = t * 18;
-      ctx.shadowColor = "#ff7700";
-      ctx.shadowBlur = 18;
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      ctx.lineTo(trail[i].x, trail[i].y);
-      ctx.stroke();
-    }
-    // Core pass
-    for (let i = 1; i < trail.length; i++) {
-      const t = i / trail.length;
-      ctx.strokeStyle = `rgba(255, 200, 80, ${t * 0.95})`;
-      ctx.lineWidth = t * 7;
-      ctx.shadowColor = "#ffcc44";
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      ctx.lineTo(trail[i].x, trail[i].y);
-      ctx.stroke();
-    }
-    // Bright center thread
-    for (let i = 1; i < trail.length; i++) {
-      const t = i / trail.length;
-      ctx.strokeStyle = `rgba(255, 255, 200, ${t * 0.7})`;
-      ctx.lineWidth = t * 2.5;
-      ctx.shadowBlur = 4;
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      ctx.lineTo(trail[i].x, trail[i].y);
-      ctx.stroke();
-    }
+    // Gradient fades from nothing at tail to bright at arrow head
+    const g1 = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    g1.addColorStop(0, "rgba(255, 80, 0, 0)");
+    g1.addColorStop(1, "rgba(255, 130, 20, 0.55)");
+
+    // Outer glow — single stroke, shadowBlur once
+    ctx.strokeStyle = g1;
+    ctx.lineWidth = 14;
+    ctx.shadowColor = "#ff6600";
+    ctx.shadowBlur = 14;
+    ctx.stroke(path);
+
+    const g2 = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    g2.addColorStop(0, "rgba(255, 180, 50, 0)");
+    g2.addColorStop(1, "rgba(255, 225, 100, 1)");
+
+    // Core — single stroke
+    ctx.strokeStyle = g2;
+    ctx.lineWidth = 4.5;
+    ctx.shadowColor = "#ffcc44";
+    ctx.shadowBlur = 6;
+    ctx.stroke(path);
   } else {
-    for (let i = 1; i < trail.length; i++) {
-      const t = i / trail.length;
-      ctx.strokeStyle = `rgba(255, 213, 79, ${t * 0.75})`;
-      ctx.lineWidth = t * 3.5;
-      ctx.shadowColor = "#ffd54f";
-      ctx.shadowBlur = 6;
-      ctx.beginPath();
-      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      ctx.lineTo(trail[i].x, trail[i].y);
-      ctx.stroke();
-    }
+    const g = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    g.addColorStop(0, "rgba(255, 213, 79, 0)");
+    g.addColorStop(1, "rgba(255, 213, 79, 0.8)");
+
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 3.5;
+    ctx.shadowColor = "#ffd54f";
+    ctx.shadowBlur = 6;
+    ctx.stroke(path);
   }
   ctx.restore();
 }

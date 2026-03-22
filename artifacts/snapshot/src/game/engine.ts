@@ -570,8 +570,6 @@ export function update(state: GameState, rawDt: number) {
       arrow.pulseT = 0;
       arrow.state = "recalling";
       arrow.stuckAt = null;
-      state.player.recallPullT = 0;
-      audio.recallSnap();
       audio.recall();
       state.mouseDown.right = false;
     }
