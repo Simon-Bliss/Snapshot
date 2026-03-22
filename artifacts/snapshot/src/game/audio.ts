@@ -12,8 +12,7 @@ function playTone(
   type: OscillatorType,
   duration: number,
   gainVal: number,
-  detune = 0,
-  decayExp = 4
+  detune = 0
 ) {
   try {
     const ctx = getCtx();
@@ -32,10 +31,34 @@ function playTone(
   }
 }
 
-function playNoise(duration: number, gainVal: number, bandFreq = 1000) {
+function playToneGlide(
+  freqStart: number,
+  freqEnd: number,
+  type: OscillatorType,
+  duration: number,
+  gainVal: number
+) {
   try {
     const ctx = getCtx();
-    const bufLen = ctx.sampleRate * duration;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, ctx.currentTime);
+    osc.frequency.linearRampToValueAtTime(freqEnd, ctx.currentTime + duration);
+    gain.gain.setValueAtTime(gainVal, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + duration);
+  } catch {
+  }
+}
+
+function playNoise(duration: number, gainVal: number, bandFreq = 1000, q = 0.5) {
+  try {
+    const ctx = getCtx();
+    const bufLen = Math.ceil(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
@@ -44,7 +67,7 @@ function playNoise(duration: number, gainVal: number, bandFreq = 1000) {
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
     filter.frequency.value = bandFreq;
-    filter.Q.value = 0.5;
+    filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(gainVal, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
@@ -58,34 +81,36 @@ function playNoise(duration: number, gainVal: number, bandFreq = 1000) {
 
 export const audio = {
   shoot() {
-    playTone(320, "sawtooth", 0.12, 0.25);
-    playTone(180, "square", 0.08, 0.15, -200);
+    playTone(320, "sawtooth", 0.12, 0.22);
+    playTone(180, "square", 0.08, 0.12, -200);
     playNoise(0.06, 0.08, 3000);
   },
 
   recall() {
-    const ctx = getCtx();
-    try {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(200, ctx.currentTime);
-      osc.frequency.linearRampToValueAtTime(600, ctx.currentTime + 0.25);
-      gain.gain.setValueAtTime(0.3, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.25);
-    } catch {
-    }
+    // Sharp upward whoosh — feels fast and dangerous
+    playToneGlide(180, 900, "sawtooth", 0.18, 0.3);
+    playToneGlide(120, 600, "square", 0.14, 0.18);
+    playNoise(0.1, 0.15, 4000, 1.5);
+    // Impact punch at peak
+    setTimeout(() => {
+      playTone(440, "sine", 0.08, 0.12);
+    }, 100);
   },
 
   eliminate() {
-    playTone(100, "sawtooth", 0.3, 0.35);
-    playTone(60, "square", 0.4, 0.25, -100);
-    playNoise(0.2, 0.3, 200);
-    setTimeout(() => playTone(440, "sine", 0.15, 0.12), 100);
+    // Layer 1: deep thump
+    playTone(60, "sine", 0.35, 0.45);
+    // Layer 2: mid crunch
+    playTone(120, "sawtooth", 0.25, 0.3);
+    // Layer 3: noise burst
+    playNoise(0.18, 0.35, 300, 0.8);
+    // Layer 4: high crack
+    playNoise(0.08, 0.2, 6000, 2.0);
+    // Pitch drop for weight
+    playToneGlide(280, 60, "square", 0.3, 0.2);
+    // Musical note for satisfaction
+    setTimeout(() => playTone(880, "sine", 0.12, 0.08), 60);
+    setTimeout(() => playTone(440, "sine", 0.18, 0.1), 100);
   },
 
   wallHit() {
@@ -94,14 +119,14 @@ export const audio = {
   },
 
   roundWin() {
-    [0, 100, 200].forEach((delay) => {
-      setTimeout(() => playTone(660 + delay * 2, "sine", 0.3, 0.2), delay);
+    [0, 100, 200].forEach((delay, i) => {
+      setTimeout(() => playTone(660 + i * 110, "sine", 0.3, 0.18), delay);
     });
   },
 
   roundLose() {
     [0, 150, 300].forEach((delay, i) => {
-      setTimeout(() => playTone(300 - i * 60, "square", 0.3, 0.15), delay);
+      setTimeout(() => playTone(300 - i * 60, "square", 0.3, 0.13), delay);
     });
   },
 };

@@ -28,6 +28,8 @@ export interface Arrow {
   state: ArrowState;
   trail: Vec2[];
   stuckAt: Vec2 | null;
+  recallOrigin: Vec2 | null;
+  pulseT: number;
 }
 
 export type EnemyState = "patrolling" | "chasing" | "dead";
@@ -77,4 +79,6 @@ export interface GameState {
   mouseDown: { left: boolean; right: boolean };
   canShoot: boolean;
   totalRoundsWon: number;
+  flashTimer: number;
+  flashColor: string;
 }

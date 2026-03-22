@@ -8,15 +8,15 @@ import {
   ENEMY_GLOW,
   ARROW_COLOR,
   ARROW_GLOW,
-  ARROW_TRAIL_COLOR,
   WALL_COLOR,
   WALL_BORDER_COLOR,
   FLOOR_COLOR,
   FLOOR_ACCENT,
   ARROW_LENGTH,
   ARROW_WIDTH,
+  FLASH_DURATION,
 } from "./constants";
-import { normalize, sub, scale, add } from "./math";
+import { normalize, sub, len, dist } from "./math";
 
 function drawGlowCircle(
   ctx: CanvasRenderingContext2D,
@@ -43,35 +43,41 @@ function drawArrow(
   y: number,
   dx: number,
   dy: number,
-  glowing: boolean
+  glowing: boolean,
+  isRecalling: boolean = false
 ) {
-  const len = ARROW_LENGTH;
-  const tailX = x - dx * len;
-  const tailY = y - dy * len;
+  const arrowLen = ARROW_LENGTH;
+  const tailX = x - dx * arrowLen;
+  const tailY = y - dy * arrowLen;
 
   ctx.save();
-  if (glowing) {
+
+  if (isRecalling) {
+    ctx.shadowColor = "#ff9922";
+    ctx.shadowBlur = 28;
+  } else if (glowing) {
     ctx.shadowColor = ARROW_GLOW;
     ctx.shadowBlur = 18;
   }
 
-  ctx.strokeStyle = ARROW_COLOR;
-  ctx.lineWidth = ARROW_WIDTH;
+  const strokeColor = isRecalling ? "#ffaa33" : ARROW_COLOR;
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = isRecalling ? ARROW_WIDTH + 1 : ARROW_WIDTH;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(tailX, tailY);
   ctx.lineTo(x, y);
   ctx.stroke();
 
-  const arrowSize = 8;
+  const arrowSize = 9;
   const perpX = -dy;
   const perpY = dx;
 
-  ctx.fillStyle = ARROW_COLOR;
+  ctx.fillStyle = strokeColor;
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(x - dx * arrowSize + perpX * 4, y - dy * arrowSize + perpY * 4);
-  ctx.lineTo(x - dx * arrowSize - perpX * 4, y - dy * arrowSize - perpY * 4);
+  ctx.lineTo(x - dx * arrowSize + perpX * 4.5, y - dy * arrowSize + perpY * 4.5);
+  ctx.lineTo(x - dx * arrowSize - perpX * 4.5, y - dy * arrowSize - perpY * 4.5);
   ctx.closePath();
   ctx.fill();
 
@@ -80,7 +86,8 @@ function drawArrow(
 
 function drawArrowTrail(
   ctx: CanvasRenderingContext2D,
-  trail: { x: number; y: number }[]
+  trail: { x: number; y: number }[],
+  isRecalling: boolean
 ) {
   if (trail.length < 2) return;
   ctx.save();
@@ -89,15 +96,89 @@ function drawArrowTrail(
 
   for (let i = 1; i < trail.length; i++) {
     const t = i / trail.length;
-    const alpha = t * 0.7;
-    const width = t * 3;
-    ctx.strokeStyle = `rgba(255, 235, 59, ${alpha})`;
+    const alpha = t * 0.75;
+    const width = t * (isRecalling ? 4 : 3);
+    const r = isRecalling ? 255 : 255;
+    const g = isRecalling ? 160 : 235;
+    const b = isRecalling ? 30 : 59;
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
     ctx.lineWidth = width;
     ctx.beginPath();
     ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
     ctx.lineTo(trail[i].x, trail[i].y);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+function drawRecallPath(ctx: CanvasRenderingContext2D, state: GameState) {
+  const { arrow, player } = state;
+  if (arrow.state !== "recalling" && arrow.state !== "stuck") return;
+  if (!arrow.recallOrigin && arrow.state !== "stuck") return;
+
+  const origin = arrow.recallOrigin || arrow.pos;
+  const px = player.pos.x;
+  const py = player.pos.y;
+
+  // The dashed glow line from origin to player
+  ctx.save();
+  ctx.setLineDash([10, 8]);
+  ctx.lineDashOffset = -(Date.now() * 0.04 % 18);
+  ctx.strokeStyle = "rgba(255, 150, 40, 0.25)";
+  ctx.lineWidth = 2;
+  ctx.shadowColor = "#ff9922";
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(origin.x, origin.y);
+  ctx.lineTo(px, py);
+  ctx.stroke();
+  ctx.restore();
+
+  // Pulse traveling along the path when recalling
+  if (arrow.state === "recalling") {
+    const t = arrow.pulseT;
+    const pulseX = origin.x + (px - origin.x) * t;
+    const pulseY = origin.y + (py - origin.y) * t;
+
+    ctx.save();
+    ctx.shadowColor = "#ffaa44";
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(pulseX, pulseY, 6, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffcc66";
+    ctx.fill();
+
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(pulseX, pulseY, 3, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // "Ready to recall" indicator when arrow is stuck
+  if (arrow.state === "stuck") {
+    const time = Date.now() * 0.003;
+    const pulseR = 8 + Math.sin(time * 2) * 3;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 150, 40, 0.5)";
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = "#ff9922";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(arrow.pos.x, arrow.pos.y, pulseR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
+  if (state.flashTimer <= 0) return;
+  const alpha = (state.flashTimer / FLASH_DURATION) * 0.55;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = state.flashColor;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   ctx.restore();
 }
 
@@ -146,8 +227,26 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState) {
 
   const { x, y } = player.pos;
   const r = player.radius;
+  const speed = Math.sqrt(player.vel.x ** 2 + player.vel.y ** 2);
+  const speedRatio = speed / 285;
 
-  drawGlowCircle(ctx, x, y, r, PLAYER_COLOR, PLAYER_GLOW, 22);
+  // Speed-based motion blur hint
+  if (speedRatio > 0.3) {
+    const trailAlpha = speedRatio * 0.25;
+    const trailX = x - player.vel.x * 0.025;
+    const trailY = y - player.vel.y * 0.025;
+    ctx.save();
+    ctx.globalAlpha = trailAlpha;
+    ctx.shadowColor = PLAYER_GLOW;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(trailX, trailY, r * 0.7, 0, Math.PI * 2);
+    ctx.fillStyle = PLAYER_COLOR;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawGlowCircle(ctx, x, y, r, PLAYER_COLOR, PLAYER_GLOW, 22 + speedRatio * 8);
 
   ctx.save();
   ctx.strokeStyle = "rgba(255,255,255,0.5)";
@@ -183,8 +282,6 @@ function drawEnemies(ctx: CanvasRenderingContext2D, state: GameState) {
       ctx.restore();
     }
 
-    const eyeX = x + (state.player.pos.x - x) * 0.4;
-    const eyeY = y + (state.player.pos.y - y) * 0.4;
     const n = normalize(sub(state.player.pos, enemy.pos));
     const ex = x + n.x * r * 0.4;
     const ey = y + n.y * r * 0.4;
@@ -199,23 +296,10 @@ function drawArrowObj(ctx: CanvasRenderingContext2D, state: GameState) {
   const { arrow } = state;
   if (arrow.state === "none") return;
 
-  if (arrow.state === "recalling") {
-    drawArrowTrail(ctx, arrow.trail);
-  }
+  const isRecalling = arrow.state === "recalling";
 
-  drawArrow(ctx, arrow.pos.x, arrow.pos.y, arrow.dir.x, arrow.dir.y, true);
-
-  if (arrow.state === "stuck") {
-    ctx.save();
-    ctx.strokeStyle = "rgba(255, 235, 59, 0.3)";
-    ctx.lineWidth = 1;
-    const time = Date.now() * 0.003;
-    const pulsR = 10 + Math.sin(time) * 3;
-    ctx.beginPath();
-    ctx.arc(arrow.pos.x, arrow.pos.y, pulsR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
+  drawArrowTrail(ctx, arrow.trail, isRecalling);
+  drawArrow(ctx, arrow.pos.x, arrow.pos.y, arrow.dir.x, arrow.dir.y, true, isRecalling);
 }
 
 function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
@@ -223,7 +307,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
     ctx.save();
     ctx.globalAlpha = p.alpha;
     ctx.shadowColor = p.color;
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = p.color === "#ffffff" ? 4 : 10;
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.pos.x, p.pos.y, p.radius, 0, Math.PI * 2);
@@ -233,7 +317,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
 }
 
 function drawHUD(ctx: CanvasRenderingContext2D, state: GameState) {
-  const { arrow, player, totalRoundsWon } = state;
+  const { arrow, totalRoundsWon } = state;
 
   ctx.font = "bold 18px 'Segoe UI', sans-serif";
   ctx.textAlign = "left";
@@ -245,7 +329,7 @@ function drawHUD(ctx: CanvasRenderingContext2D, state: GameState) {
     : arrow.state === "flying"
     ? "FLYING"
     : arrow.state === "stuck"
-    ? "STUCK – Right-click to recall"
+    ? "STUCK — Right-click to recall"
     : "RECALLING";
 
   ctx.font = "bold 13px 'Segoe UI', sans-serif";
@@ -256,9 +340,12 @@ function drawHUD(ctx: CanvasRenderingContext2D, state: GameState) {
       : arrow.state === "stuck"
       ? "#ff9800"
       : arrow.state === "recalling"
-      ? "#00e5ff"
+      ? "#ffaa33"
       : "rgba(255,255,255,0.5)";
+  ctx.shadowColor = arrow.state === "recalling" ? "#ff9922" : "transparent";
+  ctx.shadowBlur = arrow.state === "recalling" ? 10 : 0;
   ctx.fillText(arrowStatus, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 14);
+  ctx.shadowBlur = 0;
 
   ctx.font = "bold 12px 'Segoe UI', sans-serif";
   ctx.textAlign = "right";
@@ -282,7 +369,7 @@ function drawRoundOver(ctx: CanvasRenderingContext2D, state: GameState) {
   const msg = state.roundResult === "win" ? "ELIMINATED" : "YOU'RE OUT";
   const sub2 = state.roundResult === "win"
     ? `Total Wins: ${state.totalRoundsWon}`
-    : "Press R or click to retry";
+    : "Better luck next time";
 
   ctx.font = "bold 56px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
@@ -324,6 +411,7 @@ export function render(ctx: CanvasRenderingContext2D, state: GameState) {
 
   drawFloor(ctx);
   drawWalls(ctx, state);
+  drawRecallPath(ctx, state);
   drawArrowObj(ctx, state);
   drawParticles(ctx, state);
   drawPlayer(ctx, state);
@@ -331,6 +419,7 @@ export function render(ctx: CanvasRenderingContext2D, state: GameState) {
 
   ctx.restore();
 
+  drawFlash(ctx, state);
   drawTitle(ctx);
   drawHUD(ctx, state);
   drawRoundOver(ctx, state);
