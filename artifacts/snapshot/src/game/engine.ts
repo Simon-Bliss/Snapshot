@@ -22,6 +22,8 @@ import {
   SLOW_MO_FACTOR,
   SHAKE_MAGNITUDE,
   SHAKE_DURATION,
+  RECALL_SHAKE_MAGNITUDE,
+  RECALL_SHAKE_DURATION,
   FLASH_DURATION,
   WALL_FLASH_DURATION,
   CANVAS_WIDTH,
@@ -192,6 +194,11 @@ function triggerShake(state: GameState) {
   state.shakeTimer = SHAKE_DURATION;
 }
 
+function triggerRecallShake(state: GameState) {
+  state.shakeMagnitude = RECALL_SHAKE_MAGNITUDE;
+  state.shakeTimer = RECALL_SHAKE_DURATION;
+}
+
 function triggerSlowMo(state: GameState) {
   state.slowMoTimer = SLOW_MO_DURATION;
 }
@@ -348,10 +355,10 @@ function updateArrowRecall(state: GameState, dt: number) {
     if (!enemy.alive) continue;
     if (circleCircle(newX, newY, 6, enemy.pos.x, enemy.pos.y, enemy.radius)) {
       enemy.alive = false;
-      spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT);
-      triggerShake(state);
+      spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT * 1.5);
+      triggerRecallShake(state);
       triggerSlowMo(state);
-      triggerFlash(state, "#ff4400");
+      triggerFlash(state, "#ff6600");
       audio.eliminate();
       state.player.score++;
       state.totalRoundsWon++;
@@ -564,6 +571,7 @@ export function update(state: GameState, rawDt: number) {
       arrow.state = "recalling";
       arrow.stuckAt = null;
       state.player.recallPullT = 0;
+      audio.recallSnap();
       audio.recall();
       state.mouseDown.right = false;
     }

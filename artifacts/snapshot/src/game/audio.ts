@@ -86,15 +86,18 @@ export const audio = {
     playNoise(0.06, 0.08, 3000);
   },
 
+  recallSnap() {
+    // Immediate sharp metallic crack — fires the instant recall is triggered
+    playNoise(0.04, 0.4, 8000, 3.0);
+    playTone(900, "square", 0.05, 0.28, 400);
+    playToneGlide(1200, 300, "sawtooth", 0.07, 0.22);
+  },
+
   recall() {
-    // Sharp upward whoosh — feels fast and dangerous
-    playToneGlide(180, 900, "sawtooth", 0.18, 0.3);
-    playToneGlide(120, 600, "square", 0.14, 0.18);
-    playNoise(0.1, 0.15, 4000, 1.5);
-    // Impact punch at peak
-    setTimeout(() => {
-      playTone(440, "sine", 0.08, 0.12);
-    }, 100);
+    // Deep ascending whoosh — sustained danger signal during flight back
+    playToneGlide(200, 1100, "sawtooth", 0.22, 0.28);
+    playToneGlide(100, 500, "square", 0.16, 0.16);
+    playNoise(0.14, 0.18, 3500, 1.2);
   },
 
   eliminate() {

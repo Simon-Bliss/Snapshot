@@ -466,20 +466,54 @@ function drawArrowTrail(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  for (let i = 1; i < trail.length; i++) {
-    const t = i / trail.length;
-    const alpha = t * 0.8;
-    const width = t * (isRecalling ? 4.5 : 3.5);
-    if (isRecalling) {
-      ctx.strokeStyle = `rgba(255, 160, 40, ${alpha})`;
-    } else {
-      ctx.strokeStyle = `rgba(255, 213, 79, ${alpha})`;
+  if (isRecalling) {
+    // Outer glow pass
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      ctx.strokeStyle = `rgba(255, 120, 20, ${t * 0.35})`;
+      ctx.lineWidth = t * 18;
+      ctx.shadowColor = "#ff7700";
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.stroke();
     }
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
-    ctx.lineTo(trail[i].x, trail[i].y);
-    ctx.stroke();
+    // Core pass
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      ctx.strokeStyle = `rgba(255, 200, 80, ${t * 0.95})`;
+      ctx.lineWidth = t * 7;
+      ctx.shadowColor = "#ffcc44";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.stroke();
+    }
+    // Bright center thread
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      ctx.strokeStyle = `rgba(255, 255, 200, ${t * 0.7})`;
+      ctx.lineWidth = t * 2.5;
+      ctx.shadowBlur = 4;
+      ctx.beginPath();
+      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.stroke();
+    }
+  } else {
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      ctx.strokeStyle = `rgba(255, 213, 79, ${t * 0.75})`;
+      ctx.lineWidth = t * 3.5;
+      ctx.shadowColor = "#ffd54f";
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -510,31 +544,57 @@ function drawRecallPath(ctx: CanvasRenderingContext2D, state: GameState) {
     const t = arrow.pulseT;
     const pulseX = origin.x + (px - origin.x) * t;
     const pulseY = origin.y + (py - origin.y) * t;
+    const time = Date.now() * 0.008;
+    const pulseBeat = 1 + 0.18 * Math.sin(time * 3);
+
     ctx.save();
-    ctx.shadowColor = "#ffaa44";
-    ctx.shadowBlur = 24;
+    // Outer corona
+    ctx.shadowColor = "#ff6600";
+    ctx.shadowBlur = 40;
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = "#ff8800";
     ctx.beginPath();
-    ctx.arc(pulseX, pulseY, 6, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffcc66";
+    ctx.arc(pulseX, pulseY, 18 * pulseBeat, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 8;
+    ctx.restore();
+
+    ctx.save();
+    // Mid glow
+    ctx.shadowColor = "#ffaa33";
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = "#ffcc55";
     ctx.beginPath();
-    ctx.arc(pulseX, pulseY, 3, 0, Math.PI * 2);
+    ctx.arc(pulseX, pulseY, 10 * pulseBeat, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    // Bright core
+    ctx.shadowColor = "#ffffff";
+    ctx.shadowBlur = 14;
     ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(pulseX, pulseY, 4.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
   if (arrow.state === "stuck") {
     const time = Date.now() * 0.003;
-    const pulsR = 9 + Math.sin(time * 2) * 3;
+    const pulsR = 10 + Math.sin(time * 2.5) * 4;
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 150, 50, 0.55)";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255, 150, 50, 0.6)";
+    ctx.lineWidth = 2;
     ctx.shadowColor = "#ff9922";
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.arc(arrow.pos.x, arrow.pos.y, pulsR, 0, Math.PI * 2);
+    ctx.stroke();
+    // Second ring
+    ctx.strokeStyle = "rgba(255, 200, 80, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(arrow.pos.x, arrow.pos.y, pulsR + 7, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

@@ -18,7 +18,10 @@ export const ENEMY_GLOW = "#e53935";
 export const ENEMY_ACCENT = "#ffcdd2";
 
 export const ARROW_SPEED = 620;
-export const ARROW_RECALL_SPEED = 920;
+export const ARROW_RECALL_SPEED = 1080;
+
+export const RECALL_SHAKE_MAGNITUDE = 20;
+export const RECALL_SHAKE_DURATION = 0.36;
 export const ARROW_LENGTH = 22;
 export const ARROW_WIDTH = 4;
 export const ARROW_COLOR = "#ffd54f";
