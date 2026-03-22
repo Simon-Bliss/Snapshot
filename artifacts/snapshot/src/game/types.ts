@@ -17,6 +17,9 @@ export interface Player {
   alive: boolean;
   facing: Vec2;
   score: number;
+  bounceTime: number;
+  shootSnapT: number;
+  recallPullT: number;
 }
 
 export type ArrowState = "flying" | "stuck" | "recalling" | "none";
@@ -42,6 +45,7 @@ export interface Enemy {
   state: EnemyState;
   patrolTarget: Vec2;
   id: number;
+  bounceTime: number;
 }
 
 export interface Particle {
@@ -54,6 +58,21 @@ export interface Particle {
   alpha: number;
 }
 
+export interface AmbientParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  alpha: number;
+  phase: number;
+}
+
+export interface WallFlash {
+  wallIdx: number;
+  timer: number;
+}
+
 export interface Wall extends Rect {}
 
 export type GamePhase = "playing" | "roundOver" | "paused";
@@ -64,6 +83,8 @@ export interface GameState {
   enemies: Enemy[];
   walls: Wall[];
   particles: Particle[];
+  ambientParticles: AmbientParticle[];
+  wallFlashes: WallFlash[];
   phase: GamePhase;
   shakeX: number;
   shakeY: number;

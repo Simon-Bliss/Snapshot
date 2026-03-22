@@ -5,26 +5,37 @@ export const PLAYER_RADIUS = 16;
 export const PLAYER_SPEED = 285;
 export const PLAYER_ACCEL = 2600;
 export const PLAYER_DECEL = 22;
-export const PLAYER_COLOR = "#00e5ff";
-export const PLAYER_GLOW = "#00b8d4";
+export const PLAYER_COLOR = "#4fc3f7";
+export const PLAYER_BODY_COLOR = "#0288d1";
+export const PLAYER_GLOW = "#29b6f6";
+export const PLAYER_ACCENT = "#e1f5fe";
 
 export const ENEMY_RADIUS = 16;
 export const ENEMY_SPEED = 80;
-export const ENEMY_COLOR = "#ff4444";
-export const ENEMY_GLOW = "#cc0000";
+export const ENEMY_COLOR = "#ef5350";
+export const ENEMY_BODY_COLOR = "#c62828";
+export const ENEMY_GLOW = "#e53935";
+export const ENEMY_ACCENT = "#ffcdd2";
 
 export const ARROW_SPEED = 620;
 export const ARROW_RECALL_SPEED = 920;
 export const ARROW_LENGTH = 22;
 export const ARROW_WIDTH = 4;
-export const ARROW_COLOR = "#ffeb3b";
-export const ARROW_GLOW = "#ffd600";
-export const ARROW_TRAIL_COLOR = "rgba(255, 235, 59, 0.25)";
+export const ARROW_COLOR = "#ffd54f";
+export const ARROW_SHAFT_COLOR = "#a1887f";
+export const ARROW_GLOW = "#ffca28";
 
-export const WALL_COLOR = "#37474f";
-export const WALL_BORDER_COLOR = "#546e7a";
-export const FLOOR_COLOR = "#1a1a2e";
-export const FLOOR_ACCENT = "#16213e";
+export const BG_TOP = "#120d24";
+export const BG_BOTTOM = "#1c1640";
+export const BG_MID = "#16113a";
+
+export const WALL_FILL = "#2a235c";
+export const WALL_HIGHLIGHT = "#4a3d9a";
+export const WALL_SHADOW_COLOR = "#0d0a1c";
+export const WALL_RADIUS = 10;
+
+export const ARENA_BORDER_COLOR = "#3d2f7a";
+export const ARENA_INNER_GLOW = "#4a2880";
 
 export const PARTICLE_LIFETIME = 0.65;
 export const PARTICLE_COUNT = 24;
@@ -37,6 +48,7 @@ export const SHAKE_MAGNITUDE = 10;
 export const SHAKE_DURATION = 0.28;
 
 export const FLASH_DURATION = 0.14;
+export const WALL_FLASH_DURATION = 0.25;
 
 export const SCORE_FONT = "bold 22px 'Segoe UI', sans-serif";
 export const HUD_FONT = "bold 14px 'Segoe UI', sans-serif";

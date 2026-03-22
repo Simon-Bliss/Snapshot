@@ -1,11 +1,10 @@
 import {
   GameState,
   Player,
-  Arrow,
   Enemy,
-  Particle,
   Vec2,
   Wall,
+  AmbientParticle,
 } from "./types";
 import {
   PLAYER_RADIUS,
@@ -24,14 +23,13 @@ import {
   SHAKE_MAGNITUDE,
   SHAKE_DURATION,
   FLASH_DURATION,
+  WALL_FLASH_DURATION,
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   ENEMY_COLOR,
   PLAYER_COLOR,
-  ARROW_COLOR,
 } from "./constants";
 import {
-  add,
   sub,
   scale,
   len,
@@ -47,6 +45,20 @@ import {
 import { ARENA_WALLS, PATROL_POINTS, PLAYER_SPAWN, ENEMY_SPAWN } from "./map";
 import { audio } from "./audio";
 
+const AMBIENT_COUNT = 40;
+
+function makeAmbientParticle(): AmbientParticle {
+  return {
+    x: randomRange(20, CANVAS_WIDTH - 20),
+    y: randomRange(20, CANVAS_HEIGHT - 20),
+    vx: randomRange(-8, 8),
+    vy: randomRange(-6, 6),
+    r: randomRange(1, 3),
+    alpha: randomRange(0.04, 0.14),
+    phase: randomRange(0, Math.PI * 2),
+  };
+}
+
 function createPlayer(): Player {
   return {
     pos: { ...PLAYER_SPAWN },
@@ -55,18 +67,21 @@ function createPlayer(): Player {
     alive: true,
     facing: { x: 1, y: 0 },
     score: 0,
+    bounceTime: 0,
+    shootSnapT: 1,
+    recallPullT: 1,
   };
 }
 
-function createArrow(): Arrow {
+function createArrow() {
   return {
     pos: { x: -100, y: -100 },
     vel: { x: 0, y: 0 },
     dir: { x: 1, y: 0 },
-    state: "none",
-    trail: [],
-    stuckAt: null,
-    recallOrigin: null,
+    state: "none" as const,
+    trail: [] as Vec2[],
+    stuckAt: null as Vec2 | null,
+    recallOrigin: null as Vec2 | null,
     pulseT: 0,
   };
 }
@@ -80,16 +95,24 @@ function createEnemy(id: number): Enemy {
     state: "patrolling",
     patrolTarget: { ...PATROL_POINTS[0] },
     id,
+    bounceTime: randomRange(0, Math.PI * 2),
   };
 }
 
 export function createInitialState(): GameState {
-  const state: GameState = {
+  const ambientParticles: AmbientParticle[] = [];
+  for (let i = 0; i < AMBIENT_COUNT; i++) {
+    ambientParticles.push(makeAmbientParticle());
+  }
+
+  return {
     player: createPlayer(),
     arrow: createArrow(),
     enemies: [createEnemy(0)],
     walls: [...ARENA_WALLS],
     particles: [],
+    ambientParticles,
+    wallFlashes: [],
     phase: "playing",
     shakeX: 0,
     shakeY: 0,
@@ -108,7 +131,6 @@ export function createInitialState(): GameState {
     flashTimer: 0,
     flashColor: "#ffffff",
   };
-  return state;
 }
 
 export function resetRound(state: GameState): void {
@@ -117,6 +139,7 @@ export function resetRound(state: GameState): void {
   state.arrow = createArrow();
   state.enemies = [createEnemy(state.enemyIdCounter++)];
   state.particles = [];
+  state.wallFlashes = [];
   state.phase = "playing";
   state.shakeX = 0;
   state.shakeY = 0;
@@ -149,15 +172,14 @@ function spawnParticles(
       alpha: 1,
     });
   }
-  // Extra small sparks for impact feel
   for (let i = 0; i < count / 2; i++) {
     const speed = randomRange(200, 520);
     const dir = randomDir();
     state.particles.push({
       pos: { ...pos },
       vel: scale(dir, speed),
-      life: PARTICLE_LIFETIME * 0.5,
-      maxLife: PARTICLE_LIFETIME * 0.5,
+      life: PARTICLE_LIFETIME * 0.45,
+      maxLife: PARTICLE_LIFETIME * 0.45,
       radius: randomRange(1, 3),
       color: "#ffffff",
       alpha: 1,
@@ -177,6 +199,15 @@ function triggerSlowMo(state: GameState) {
 function triggerFlash(state: GameState, color: string) {
   state.flashTimer = FLASH_DURATION;
   state.flashColor = color;
+}
+
+function triggerWallFlash(state: GameState, wallIdx: number) {
+  const existing = state.wallFlashes.find(f => f.wallIdx === wallIdx);
+  if (existing) {
+    existing.timer = WALL_FLASH_DURATION;
+  } else {
+    state.wallFlashes.push({ wallIdx, timer: WALL_FLASH_DURATION });
+  }
 }
 
 function resolvePlayerWallCollision(player: Player, walls: Wall[]) {
@@ -235,12 +266,9 @@ function updateArrowFly(state: GameState, dt: number) {
   const newY = arrow.pos.y + stepY;
 
   let hitWall = false;
-  for (const wall of walls) {
-    const res = segmentRect(
-      arrow.pos.x, arrow.pos.y,
-      newX, newY,
-      wall
-    );
+  for (let i = 0; i < walls.length; i++) {
+    const wall = walls[i];
+    const res = segmentRect(arrow.pos.x, arrow.pos.y, newX, newY, wall);
     if (res.hit) {
       arrow.pos = {
         x: arrow.pos.x + stepX * res.t,
@@ -248,6 +276,7 @@ function updateArrowFly(state: GameState, dt: number) {
       };
       arrow.state = "stuck";
       arrow.stuckAt = { ...arrow.pos };
+      triggerWallFlash(state, i);
       audio.wallHit();
       hitWall = true;
       break;
@@ -304,19 +333,16 @@ function updateArrowRecall(state: GameState, dt: number) {
   }
 
   const dir = normalize(toPlayer);
-  const speed = ARROW_RECALL_SPEED;
-  const newX = arrow.pos.x + dir.x * speed * dt;
-  const newY = arrow.pos.y + dir.y * speed * dt;
+  const newX = arrow.pos.x + dir.x * ARROW_RECALL_SPEED * dt;
+  const newY = arrow.pos.y + dir.y * ARROW_RECALL_SPEED * dt;
 
   arrow.trail.push({ ...arrow.pos });
   if (arrow.trail.length > TRAIL_MAX_LENGTH) arrow.trail.shift();
 
-  // Advance pulse along the path (0→1 = arrow→player)
   const totalDist = arrow.recallOrigin
     ? dist(arrow.recallOrigin, player.pos)
     : d;
-  const traveled = totalDist > 0 ? 1 - d / totalDist : 1;
-  arrow.pulseT = traveled;
+  arrow.pulseT = totalDist > 0 ? 1 - d / totalDist : 1;
 
   for (const enemy of state.enemies) {
     if (!enemy.alive) continue;
@@ -353,29 +379,22 @@ function updateEnemyAI(state: GameState, dt: number) {
   for (const enemy of enemies) {
     if (!enemy.alive) continue;
 
+    enemy.bounceTime += dt * 4.2;
+
     const distToPlayer = dist(enemy.pos, player.pos);
 
     if (enemy.state === "patrolling") {
-      const target = enemy.patrolTarget;
-      const d = dist(enemy.pos, target);
-
+      const d = dist(enemy.pos, enemy.patrolTarget);
       if (d < 8) {
         patrolIdx = (patrolIdx + 1) % PATROL_POINTS.length;
         enemy.patrolTarget = { ...PATROL_POINTS[patrolIdx] };
       }
-
-      const dir = normalize(sub(target, enemy.pos));
+      const dir = normalize(sub(enemy.patrolTarget, enemy.pos));
       enemy.vel.x = dir.x * ENEMY_SPEED;
       enemy.vel.y = dir.y * ENEMY_SPEED;
-
-      if (distToPlayer < 280) {
-        enemy.state = "chasing";
-      }
+      if (distToPlayer < 280) enemy.state = "chasing";
     } else if (enemy.state === "chasing") {
-      if (distToPlayer > 380) {
-        enemy.state = "patrolling";
-      }
-
+      if (distToPlayer > 380) enemy.state = "patrolling";
       const dir = normalize(sub(player.pos, enemy.pos));
       enemy.vel.x = dir.x * ENEMY_SPEED * 1.3;
       enemy.vel.y = dir.y * ENEMY_SPEED * 1.3;
@@ -404,6 +423,11 @@ function updatePlayer(state: GameState, dt: number) {
   const { player, keys } = state;
   if (!player.alive) return;
 
+  player.bounceTime += dt * 5.0;
+
+  if (player.shootSnapT < 1) player.shootSnapT = Math.min(1, player.shootSnapT + dt / 0.22);
+  if (player.recallPullT < 1) player.recallPullT = Math.min(1, player.recallPullT + dt / 0.35);
+
   let inputX = 0;
   let inputY = 0;
   if (keys.has("w") || keys.has("arrowup")) inputY -= 1;
@@ -412,26 +436,16 @@ function updatePlayer(state: GameState, dt: number) {
   if (keys.has("d") || keys.has("arrowright")) inputX += 1;
 
   const mag = Math.sqrt(inputX * inputX + inputY * inputY);
-  if (mag > 0) {
-    inputX /= mag;
-    inputY /= mag;
-  }
-
-  // Acceleration toward target velocity
-  const targetVx = inputX * PLAYER_SPEED;
-  const targetVy = inputY * PLAYER_SPEED;
+  if (mag > 0) { inputX /= mag; inputY /= mag; }
 
   if (mag > 0) {
-    // Accelerate: approach target vel fast
     const accelFactor = Math.min(PLAYER_ACCEL * dt, 1);
-    player.vel.x += (targetVx - player.vel.x) * accelFactor;
-    player.vel.y += (targetVy - player.vel.y) * accelFactor;
+    player.vel.x += (inputX * PLAYER_SPEED - player.vel.x) * accelFactor;
+    player.vel.y += (inputY * PLAYER_SPEED - player.vel.y) * accelFactor;
   } else {
-    // Decelerate: friction stops quickly but not instantly
     const decelFactor = Math.min(PLAYER_DECEL * dt, 1);
     player.vel.x *= (1 - decelFactor);
     player.vel.y *= (1 - decelFactor);
-    // Snap to zero when very slow
     if (Math.abs(player.vel.x) < 2) player.vel.x = 0;
     if (Math.abs(player.vel.y) < 2) player.vel.y = 0;
   }
@@ -441,9 +455,28 @@ function updatePlayer(state: GameState, dt: number) {
   resolvePlayerWallCollision(player, state.walls);
 
   const toMouse = sub(state.mousePos, player.pos);
-  const mlen = len(toMouse);
-  if (mlen > 0.1) {
-    player.facing = normalize(toMouse);
+  if (len(toMouse) > 0.1) player.facing = normalize(toMouse);
+}
+
+function updateAmbientParticles(state: GameState, dt: number) {
+  for (const p of state.ambientParticles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.phase += dt * 0.8;
+    if (p.x < 0 || p.x > CANVAS_WIDTH || p.y < 0 || p.y > CANVAS_HEIGHT) {
+      const np = makeAmbientParticle();
+      p.x = np.x; p.y = np.y;
+      p.vx = np.vx; p.vy = np.vy;
+    }
+  }
+}
+
+function updateWallFlashes(state: GameState, dt: number) {
+  for (let i = state.wallFlashes.length - 1; i >= 0; i--) {
+    state.wallFlashes[i].timer -= dt;
+    if (state.wallFlashes[i].timer <= 0) {
+      state.wallFlashes.splice(i, 1);
+    }
   }
 }
 
@@ -451,10 +484,7 @@ function updateParticles(state: GameState, dt: number) {
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
     p.life -= dt;
-    if (p.life <= 0) {
-      state.particles.splice(i, 1);
-      continue;
-    }
+    if (p.life <= 0) { state.particles.splice(i, 1); continue; }
     p.pos.x += p.vel.x * dt;
     p.pos.y += p.vel.y * dt;
     p.vel.x *= 0.90;
@@ -472,19 +502,17 @@ function updateShake(state: GameState, dt: number) {
     state.shakeX = (Math.random() * 2 - 1) * m;
     state.shakeY = (Math.random() * 2 - 1) * m;
   } else {
-    state.shakeX = 0;
-    state.shakeY = 0;
-    state.shakeMagnitude = 0;
+    state.shakeX = 0; state.shakeY = 0; state.shakeMagnitude = 0;
   }
 }
 
 function updateFlash(state: GameState, dt: number) {
-  if (state.flashTimer > 0) {
-    state.flashTimer -= dt;
-  }
+  if (state.flashTimer > 0) state.flashTimer -= dt;
 }
 
 export function update(state: GameState, rawDt: number) {
+  updateAmbientParticles(state, rawDt);
+
   if (state.phase === "roundOver") {
     state.roundOverTimer += rawDt;
     updateParticles(state, rawDt);
@@ -502,12 +530,12 @@ export function update(state: GameState, rawDt: number) {
   }
 
   state.roundTimer += rawDt;
-
   updatePlayer(state, dt);
   updateArrowFly(state, dt);
   updateArrowRecall(state, dt);
   updateEnemyAI(state, dt);
   updateParticles(state, dt);
+  updateWallFlashes(state, dt);
   updateShake(state, rawDt);
   updateFlash(state, rawDt);
 
@@ -522,18 +550,20 @@ export function update(state: GameState, rawDt: number) {
       arrow.trail = [];
       arrow.stuckAt = null;
       arrow.recallOrigin = null;
+      player.shootSnapT = 0;
       audio.shoot();
       state.mouseDown.left = false;
     }
   }
 
   if (state.mouseDown.right && state.player.alive) {
-    const { arrow, player } = state;
+    const { arrow } = state;
     if (arrow.state === "flying" || arrow.state === "stuck") {
       arrow.recallOrigin = { ...arrow.pos };
       arrow.pulseT = 0;
       arrow.state = "recalling";
       arrow.stuckAt = null;
+      state.player.recallPullT = 0;
       audio.recall();
       state.mouseDown.right = false;
     }

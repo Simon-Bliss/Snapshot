@@ -3,85 +3,457 @@ import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   PLAYER_COLOR,
+  PLAYER_BODY_COLOR,
   PLAYER_GLOW,
+  PLAYER_ACCENT,
   ENEMY_COLOR,
+  ENEMY_BODY_COLOR,
   ENEMY_GLOW,
+  ENEMY_ACCENT,
   ARROW_COLOR,
+  ARROW_SHAFT_COLOR,
   ARROW_GLOW,
-  WALL_COLOR,
-  WALL_BORDER_COLOR,
-  FLOOR_COLOR,
-  FLOOR_ACCENT,
-  ARROW_LENGTH,
-  ARROW_WIDTH,
+  WALL_FILL,
+  WALL_HIGHLIGHT,
+  WALL_SHADOW_COLOR,
+  WALL_RADIUS,
+  ARENA_BORDER_COLOR,
+  BG_TOP,
+  BG_BOTTOM,
+  BG_MID,
   FLASH_DURATION,
+  WALL_FLASH_DURATION,
 } from "./constants";
-import { normalize, sub, len, dist } from "./math";
+import { normalize, sub } from "./math";
 
-function drawGlowCircle(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  color: string,
-  glowColor: string,
-  glowSize: number
-) {
+let bgGradient: CanvasGradient | null = null;
+
+function getBgGradient(ctx: CanvasRenderingContext2D): CanvasGradient {
+  if (!bgGradient) {
+    const g = ctx.createRadialGradient(
+      CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, 80,
+      CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, Math.max(CANVAS_WIDTH, CANVAS_HEIGHT) * 0.75
+    );
+    g.addColorStop(0, BG_MID);
+    g.addColorStop(0.55, BG_BOTTOM);
+    g.addColorStop(1, BG_TOP);
+    bgGradient = g;
+  }
+  return bgGradient;
+}
+
+function drawBackground(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = getBgGradient(ctx);
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+}
+
+function drawEdgeGlow(ctx: CanvasRenderingContext2D) {
+  const edgeSize = 60;
   ctx.save();
-  ctx.shadowColor = glowColor;
-  ctx.shadowBlur = glowSize;
+
+  // Corner/edge vignette
+  const vignette = ctx.createRadialGradient(
+    CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, CANVAS_HEIGHT * 0.28,
+    CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2, CANVAS_WIDTH * 0.72
+  );
+  vignette.addColorStop(0, "rgba(0,0,0,0)");
+  vignette.addColorStop(1, "rgba(6,3,20,0.55)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  ctx.restore();
+}
+
+function drawAmbientParticles(ctx: CanvasRenderingContext2D, state: GameState) {
+  ctx.save();
+  const t = Date.now() * 0.001;
+  for (const p of state.ambientParticles) {
+    const pulse = 0.6 + 0.4 * Math.sin(p.phase + t);
+    ctx.globalAlpha = p.alpha * pulse;
+    ctx.fillStyle = "#a080ff";
+    ctx.shadowColor = "#8060ee";
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number, r: number
+) {
+  const minR = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  ctx.moveTo(x + minR, y);
+  ctx.lineTo(x + w - minR, y);
+  ctx.arcTo(x + w, y, x + w, y + minR, minR);
+  ctx.lineTo(x + w, y + h - minR);
+  ctx.arcTo(x + w, y + h, x + w - minR, y + h, minR);
+  ctx.lineTo(x + minR, y + h);
+  ctx.arcTo(x, y + h, x, y + h - minR, minR);
+  ctx.lineTo(x, y + minR);
+  ctx.arcTo(x, y, x + minR, y, minR);
+  ctx.closePath();
+}
+
+function drawWalls(ctx: CanvasRenderingContext2D, state: GameState) {
+  const t = Date.now() * 0.001;
+
+  // Draw arena border frame first
+  const border = 20;
+  ctx.save();
+  ctx.strokeStyle = ARENA_BORDER_COLOR;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = "#6040c0";
+  ctx.shadowBlur = 14;
+  ctx.strokeRect(border, border, CANVAS_WIDTH - border * 2, CANVAS_HEIGHT - border * 2);
+  ctx.restore();
+
+  // Draw arena inner floor (subtle lighter region)
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,0.015)";
+  ctx.fillRect(border, border, CANVAS_WIDTH - border * 2, CANVAS_HEIGHT - border * 2);
+  ctx.restore();
+
+  // Draw interior walls only (skip first 4 = border walls)
+  for (let i = 4; i < state.walls.length; i++) {
+    const wall = state.walls[i];
+    const flash = state.wallFlashes.find(f => f.wallIdx === i);
+    const flashT = flash ? flash.timer / WALL_FLASH_DURATION : 0;
+
+    const r = WALL_RADIUS;
+
+    // Drop shadow
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 5;
+    ctx.fillStyle = WALL_SHADOW_COLOR;
+    roundRect(ctx, wall.x + 3, wall.y + 5, wall.w, wall.h, r);
+    ctx.fill();
+    ctx.restore();
+
+    // Main body with flash blend
+    ctx.save();
+    if (flashT > 0) {
+      ctx.shadowColor = "#c080ff";
+      ctx.shadowBlur = 18 * flashT;
+    }
+    roundRect(ctx, wall.x, wall.y, wall.w, wall.h, r);
+    ctx.fillStyle = WALL_FILL;
+    ctx.fill();
+
+    // Flash overlay
+    if (flashT > 0) {
+      roundRect(ctx, wall.x, wall.y, wall.w, wall.h, r);
+      ctx.fillStyle = `rgba(200, 160, 255, ${flashT * 0.5})`;
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Top highlight
+    ctx.save();
+    roundRect(ctx, wall.x, wall.y, wall.w, Math.min(6, wall.h / 3), Math.min(r, 4));
+    ctx.fillStyle = WALL_HIGHLIGHT;
+    ctx.globalAlpha = 0.7;
+    ctx.fill();
+    ctx.restore();
+
+    // Bottom shadow strip
+    ctx.save();
+    roundRect(ctx, wall.x, wall.y + wall.h - Math.min(4, wall.h / 4), wall.w, Math.min(4, wall.h / 4), Math.min(r, 3));
+    ctx.fillStyle = "rgba(0,0,0,0.4)";
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle border
+    ctx.save();
+    ctx.strokeStyle = WALL_HIGHLIGHT;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.35;
+    roundRect(ctx, wall.x, wall.y, wall.w, wall.h, r);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawShadow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.save();
+  ctx.globalAlpha = 0.3;
+  const ellipse = ctx.createRadialGradient(x + 3, y + 6, 0, x + 3, y + 6, r * 1.5);
+  ellipse.addColorStop(0, "rgba(0,0,0,0.6)");
+  ellipse.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = ellipse;
+  ctx.beginPath();
+  ctx.ellipse(x + 3, y + 8, r * 1.2, r * 0.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-function drawArrow(
+function drawBow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  facing: { x: number; y: number },
+  color: string,
+  accent: string,
+  scale: number = 1
+) {
+  // Bow is a curved arc pointing toward facing direction
+  const bowDist = 14 * scale;
+  const bowX = cx + facing.x * bowDist;
+  const bowY = cy + facing.y * bowDist;
+
+  // Perpendicular to facing
+  const perpX = -facing.y;
+  const perpY = facing.x;
+  const bowSpan = 10 * scale;
+  const bowBend = 7 * scale;
+
+  // Bow curve: two endpoints + midpoint pushed forward
+  const p1 = { x: bowX + perpX * bowSpan, y: bowY + perpY * bowSpan };
+  const p2 = { x: bowX - perpX * bowSpan, y: bowY - perpY * bowSpan };
+  const controlX = bowX + facing.x * bowBend;
+  const controlY = bowY + facing.y * bowBend;
+
+  ctx.save();
+  // Arm from body to bow handle
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5 * scale;
+  ctx.lineCap = "round";
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx + facing.x * 6 * scale, cy + facing.y * 6 * scale);
+  ctx.lineTo(bowX, bowY);
+  ctx.stroke();
+
+  // Bow limb
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5 * scale;
+  ctx.lineJoin = "round";
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 6;
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.quadraticCurveTo(controlX, controlY, p2.x, p2.y);
+  ctx.stroke();
+
+  // Bowstring
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.lineWidth = 1 * scale;
+  ctx.shadowBlur = 2;
+  ctx.beginPath();
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawChibiArcher(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  dx: number,
-  dy: number,
-  glowing: boolean,
-  isRecalling: boolean = false
+  facing: { x: number; y: number },
+  headColor: string,
+  bodyColor: string,
+  accentColor: string,
+  glowColor: string,
+  bounceTime: number,
+  shootSnapT: number,
+  recallPullT: number,
+  speed: number,
+  isEnemy: boolean = false
 ) {
-  const arrowLen = ARROW_LENGTH;
-  const tailX = x - dx * arrowLen;
-  const tailY = y - dy * arrowLen;
+  const maxSpeed = 285;
+  const speedRatio = Math.min(speed / maxSpeed, 1);
 
-  ctx.save();
+  // Idle bounce
+  const bounce = Math.sin(bounceTime) * 2.2;
 
-  if (isRecalling) {
-    ctx.shadowColor = "#ff9922";
-    ctx.shadowBlur = 28;
-  } else if (glowing) {
-    ctx.shadowColor = ARROW_GLOW;
-    ctx.shadowBlur = 18;
+  // Shoot snap: lean back then snap forward
+  let snapOffset = 0;
+  if (shootSnapT < 1) {
+    if (shootSnapT < 0.35) {
+      snapOffset = -5 * (shootSnapT / 0.35);
+    } else {
+      snapOffset = -5 * (1 - (shootSnapT - 0.35) / 0.65);
+    }
   }
 
-  const strokeColor = isRecalling ? "#ffaa33" : ARROW_COLOR;
-  ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = isRecalling ? ARROW_WIDTH + 1 : ARROW_WIDTH;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(tailX, tailY);
-  ctx.lineTo(x, y);
-  ctx.stroke();
+  // Recall pull: lean back away from arrow
+  let pullOffset = 0;
+  if (recallPullT < 1) {
+    pullOffset = -4 * Math.sin(recallPullT * Math.PI);
+  }
 
-  const arrowSize = 9;
-  const perpX = -dy;
-  const perpY = dx;
+  const totalOffsetX = facing.x * (snapOffset + pullOffset);
+  const totalOffsetY = facing.y * (snapOffset + pullOffset) + bounce;
 
-  ctx.fillStyle = strokeColor;
+  const cx = x + totalOffsetX;
+  const cy = y + totalOffsetY;
+
+  // Squash/stretch: wider+shorter when moving, taller when stopped
+  const scaleX = 1 + speedRatio * 0.14;
+  const scaleY = 1 - speedRatio * 0.12;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // --- Shadow on ground ---
+  ctx.save();
+  ctx.translate(-totalOffsetX * 0.4, -totalOffsetY * 0.4 + 6);
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = "rgba(0,0,0,0.8)";
   ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x - dx * arrowSize + perpX * 4.5, y - dy * arrowSize + perpY * 4.5);
-  ctx.lineTo(x - dx * arrowSize - perpX * 4.5, y - dy * arrowSize - perpY * 4.5);
-  ctx.closePath();
+  ctx.ellipse(0, 8, 13 * scaleX, 4, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+
+  // --- Body (small ellipse) ---
+  const bodyW = 10 * scaleX;
+  const bodyH = 9 * scaleY;
+  ctx.save();
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = bodyColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 3, bodyW, bodyH, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Body highlight
+  ctx.fillStyle = accentColor;
+  ctx.globalAlpha = 0.3;
+  ctx.beginPath();
+  ctx.ellipse(-2, 0, bodyW * 0.5, bodyH * 0.5, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // --- Head (larger circle) ---
+  const headR = 12;
+  ctx.save();
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = headColor;
+  ctx.beginPath();
+  ctx.arc(0, -10, headR, 0, Math.PI * 2);
+  ctx.fill();
+  // Head shine
+  ctx.fillStyle = accentColor;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  ctx.arc(-3, -13, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // --- Eyes (track facing direction) ---
+  const eyeOffX = facing.x * 4;
+  const eyeOffY = facing.y * 4;
+  const perpX = -facing.y * 3;
+  const perpY = facing.x * 3;
+
+  ctx.save();
+  ctx.fillStyle = "#1a0a2e";
+  // Left eye
+  ctx.beginPath();
+  ctx.ellipse(eyeOffX + perpX, -10 + eyeOffY + perpY, 2.5, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Right eye
+  ctx.beginPath();
+  ctx.ellipse(eyeOffX - perpX, -10 + eyeOffY - perpY, 2.5, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye shine dots
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  ctx.beginPath();
+  ctx.arc(eyeOffX + perpX + 1, -10 + eyeOffY + perpY - 1, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(eyeOffX - perpX + 1, -10 + eyeOffY - perpY - 1, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // --- Cheeks (cute detail) ---
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = isEnemy ? "#ff8080" : "#80d8ff";
+  ctx.beginPath();
+  ctx.ellipse(perpX * 1.3 + eyeOffX * 0.3, -8 + eyeOffY * 0.3, 3.5, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-perpX * 1.3 + eyeOffX * 0.3, -8 + eyeOffY * 0.3, 3.5, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   ctx.restore();
+
+  // --- Bow (drawn in world space so it doesn't get double-transformed) ---
+  const bowScale = 1 + speedRatio * 0.05;
+  drawBow(ctx, cx, cy + 3, facing, bodyColor, accentColor, bowScale);
+
+  // Recall hand glow
+  if (recallPullT < 1) {
+    const glowAlpha = (1 - recallPullT) * 0.7;
+    const handX = cx + facing.x * 14;
+    const handY = cy + facing.y * 14 + 3;
+    ctx.save();
+    ctx.globalAlpha = glowAlpha;
+    ctx.shadowColor = "#ffaa44";
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = "#ffcc66";
+    ctx.beginPath();
+    ctx.arc(handX, handY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState) {
+  const { player } = state;
+  if (!player.alive) return;
+  const speed = Math.sqrt(player.vel.x ** 2 + player.vel.y ** 2);
+  drawChibiArcher(
+    ctx,
+    player.pos.x, player.pos.y,
+    player.facing,
+    PLAYER_COLOR, PLAYER_BODY_COLOR, PLAYER_ACCENT, PLAYER_GLOW,
+    player.bounceTime, player.shootSnapT, player.recallPullT,
+    speed, false
+  );
+}
+
+function drawEnemies(ctx: CanvasRenderingContext2D, state: GameState) {
+  for (const enemy of state.enemies) {
+    if (!enemy.alive) continue;
+    const speed = Math.sqrt(enemy.vel.x ** 2 + enemy.vel.y ** 2);
+    const facing = speed > 5
+      ? { x: enemy.vel.x / speed, y: enemy.vel.y / speed }
+      : normalize(sub(state.player.pos, enemy.pos));
+
+    // Aggro pulse ring when chasing
+    if (enemy.state === "chasing") {
+      const pulseT = (Date.now() * 0.004) % (Math.PI * 2);
+      ctx.save();
+      ctx.strokeStyle = ENEMY_GLOW;
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.25 + 0.15 * Math.sin(pulseT);
+      ctx.shadowColor = ENEMY_GLOW;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(enemy.pos.x, enemy.pos.y, 24 + Math.sin(pulseT) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawChibiArcher(
+      ctx,
+      enemy.pos.x, enemy.pos.y,
+      facing,
+      ENEMY_COLOR, ENEMY_BODY_COLOR, ENEMY_ACCENT, ENEMY_GLOW,
+      enemy.bounceTime, 1, 1,
+      speed, true
+    );
+  }
 }
 
 function drawArrowTrail(
@@ -96,12 +468,13 @@ function drawArrowTrail(
 
   for (let i = 1; i < trail.length; i++) {
     const t = i / trail.length;
-    const alpha = t * 0.75;
-    const width = t * (isRecalling ? 4 : 3);
-    const r = isRecalling ? 255 : 255;
-    const g = isRecalling ? 160 : 235;
-    const b = isRecalling ? 30 : 59;
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    const alpha = t * 0.8;
+    const width = t * (isRecalling ? 4.5 : 3.5);
+    if (isRecalling) {
+      ctx.strokeStyle = `rgba(255, 160, 40, ${alpha})`;
+    } else {
+      ctx.strokeStyle = `rgba(255, 213, 79, ${alpha})`;
+    }
     ctx.lineWidth = width;
     ctx.beginPath();
     ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
@@ -120,34 +493,30 @@ function drawRecallPath(ctx: CanvasRenderingContext2D, state: GameState) {
   const px = player.pos.x;
   const py = player.pos.y;
 
-  // The dashed glow line from origin to player
   ctx.save();
-  ctx.setLineDash([10, 8]);
-  ctx.lineDashOffset = -(Date.now() * 0.04 % 18);
-  ctx.strokeStyle = "rgba(255, 150, 40, 0.25)";
+  ctx.setLineDash([8, 7]);
+  ctx.lineDashOffset = -(Date.now() * 0.045 % 15);
+  ctx.strokeStyle = "rgba(255, 150, 50, 0.3)";
   ctx.lineWidth = 2;
   ctx.shadowColor = "#ff9922";
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 8;
   ctx.beginPath();
   ctx.moveTo(origin.x, origin.y);
   ctx.lineTo(px, py);
   ctx.stroke();
   ctx.restore();
 
-  // Pulse traveling along the path when recalling
   if (arrow.state === "recalling") {
     const t = arrow.pulseT;
     const pulseX = origin.x + (px - origin.x) * t;
     const pulseY = origin.y + (py - origin.y) * t;
-
     ctx.save();
     ctx.shadowColor = "#ffaa44";
-    ctx.shadowBlur = 22;
+    ctx.shadowBlur = 24;
     ctx.beginPath();
     ctx.arc(pulseX, pulseY, 6, 0, Math.PI * 2);
     ctx.fillStyle = "#ffcc66";
     ctx.fill();
-
     ctx.shadowBlur = 8;
     ctx.beginPath();
     ctx.arc(pulseX, pulseY, 3, 0, Math.PI * 2);
@@ -156,139 +525,18 @@ function drawRecallPath(ctx: CanvasRenderingContext2D, state: GameState) {
     ctx.restore();
   }
 
-  // "Ready to recall" indicator when arrow is stuck
   if (arrow.state === "stuck") {
     const time = Date.now() * 0.003;
-    const pulseR = 8 + Math.sin(time * 2) * 3;
+    const pulsR = 9 + Math.sin(time * 2) * 3;
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 150, 40, 0.5)";
+    ctx.strokeStyle = "rgba(255, 150, 50, 0.55)";
     ctx.lineWidth = 1.5;
     ctx.shadowColor = "#ff9922";
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.arc(arrow.pos.x, arrow.pos.y, pulseR, 0, Math.PI * 2);
+    ctx.arc(arrow.pos.x, arrow.pos.y, pulsR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
-  }
-}
-
-function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
-  if (state.flashTimer <= 0) return;
-  const alpha = (state.flashTimer / FLASH_DURATION) * 0.55;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = state.flashColor;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  ctx.restore();
-}
-
-function drawFloor(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = FLOOR_COLOR;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-  ctx.strokeStyle = FLOOR_ACCENT;
-  ctx.lineWidth = 1;
-  const gridSize = 50;
-  for (let x = 0; x <= CANVAS_WIDTH; x += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, CANVAS_HEIGHT);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= CANVAS_HEIGHT; y += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(CANVAS_WIDTH, y);
-    ctx.stroke();
-  }
-}
-
-function drawWalls(ctx: CanvasRenderingContext2D, state: GameState) {
-  for (const wall of state.walls) {
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.6)";
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = WALL_COLOR;
-    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
-    ctx.restore();
-
-    ctx.strokeStyle = WALL_BORDER_COLOR;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
-
-    ctx.fillStyle = "rgba(84, 110, 122, 0.4)";
-    ctx.fillRect(wall.x, wall.y, wall.w, 4);
-  }
-}
-
-function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState) {
-  const { player } = state;
-  if (!player.alive) return;
-
-  const { x, y } = player.pos;
-  const r = player.radius;
-  const speed = Math.sqrt(player.vel.x ** 2 + player.vel.y ** 2);
-  const speedRatio = speed / 285;
-
-  // Speed-based motion blur hint
-  if (speedRatio > 0.3) {
-    const trailAlpha = speedRatio * 0.25;
-    const trailX = x - player.vel.x * 0.025;
-    const trailY = y - player.vel.y * 0.025;
-    ctx.save();
-    ctx.globalAlpha = trailAlpha;
-    ctx.shadowColor = PLAYER_GLOW;
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.arc(trailX, trailY, r * 0.7, 0, Math.PI * 2);
-    ctx.fillStyle = PLAYER_COLOR;
-    ctx.fill();
-    ctx.restore();
-  }
-
-  drawGlowCircle(ctx, x, y, r, PLAYER_COLOR, PLAYER_GLOW, 22 + speedRatio * 8);
-
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.5)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y, r + 3, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  const eyeX = x + player.facing.x * (r * 0.45);
-  const eyeY = y + player.facing.y * (r * 0.45);
-  ctx.beginPath();
-  ctx.arc(eyeX, eyeY, 4, 0, Math.PI * 2);
-  ctx.fillStyle = "#001520";
-  ctx.fill();
-}
-
-function drawEnemies(ctx: CanvasRenderingContext2D, state: GameState) {
-  for (const enemy of state.enemies) {
-    if (!enemy.alive) continue;
-    const { x, y } = enemy.pos;
-    const r = enemy.radius;
-
-    drawGlowCircle(ctx, x, y, r, ENEMY_COLOR, ENEMY_GLOW, 18);
-
-    if (enemy.state === "chasing") {
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 100, 100, 0.5)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, r + 5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const n = normalize(sub(state.player.pos, enemy.pos));
-    const ex = x + n.x * r * 0.4;
-    const ey = y + n.y * r * 0.4;
-    ctx.beginPath();
-    ctx.arc(ex, ey, 4, 0, Math.PI * 2);
-    ctx.fillStyle = "#1a0000";
-    ctx.fill();
   }
 }
 
@@ -297,9 +545,80 @@ function drawArrowObj(ctx: CanvasRenderingContext2D, state: GameState) {
   if (arrow.state === "none") return;
 
   const isRecalling = arrow.state === "recalling";
+  const isStuck = arrow.state === "stuck";
 
   drawArrowTrail(ctx, arrow.trail, isRecalling);
-  drawArrow(ctx, arrow.pos.x, arrow.pos.y, arrow.dir.x, arrow.dir.y, true, isRecalling);
+
+  const dx = arrow.dir.x;
+  const dy = arrow.dir.y;
+  const ax = arrow.pos.x;
+  const ay = arrow.pos.y;
+  const shaftLen = 22;
+  const tailX = ax - dx * shaftLen;
+  const tailY = ay - dy * shaftLen;
+
+  ctx.save();
+  // Glow
+  ctx.shadowColor = isRecalling ? "#ffaa33" : ARROW_GLOW;
+  ctx.shadowBlur = isRecalling ? 28 : 20;
+
+  // Shaft
+  ctx.strokeStyle = isStuck ? ARROW_SHAFT_COLOR : (isRecalling ? "#ffaa33" : ARROW_COLOR);
+  ctx.lineWidth = isRecalling ? 4.5 : 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  ctx.lineTo(ax, ay);
+  ctx.stroke();
+
+  // Fletching (feathers at tail)
+  const perpX = -dy * 5;
+  const perpY = dx * 5;
+  ctx.strokeStyle = isRecalling ? "#ffcc66" : ARROW_COLOR;
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = 4;
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  ctx.lineTo(tailX - dx * 3 + perpX, tailY - dy * 3 + perpY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  ctx.lineTo(tailX - dx * 3 - perpX, tailY - dy * 3 - perpY);
+  ctx.stroke();
+
+  // Arrowhead
+  const arrowSize = 9;
+  const perpAX = -dy * 4.5;
+  const perpAY = dx * 4.5;
+  ctx.fillStyle = isRecalling ? "#ffcc66" : ARROW_COLOR;
+  ctx.shadowBlur = isRecalling ? 20 : 14;
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax - dx * arrowSize + perpAX, ay - dy * arrowSize + perpAY);
+  ctx.lineTo(ax - dx * arrowSize - perpAX, ay - dy * arrowSize - perpAY);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+
+  // When stuck: show embedded effect (small impact marks)
+  if (isStuck) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = ARROW_SHAFT_COLOR;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const angle = (i / 3) * Math.PI * 2 + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(ax - dx * 4, ay - dy * 4);
+      ctx.lineTo(
+        ax - dx * 4 + Math.cos(angle) * 5,
+        ay - dy * 4 + Math.sin(angle) * 5
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
@@ -307,7 +626,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
     ctx.save();
     ctx.globalAlpha = p.alpha;
     ctx.shadowColor = p.color;
-    ctx.shadowBlur = p.color === "#ffffff" ? 4 : 10;
+    ctx.shadowBlur = p.color === "#ffffff" ? 5 : 12;
     ctx.fillStyle = p.color;
     ctx.beginPath();
     ctx.arc(p.pos.x, p.pos.y, p.radius, 0, Math.PI * 2);
@@ -316,41 +635,66 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
   }
 }
 
+function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
+  if (state.flashTimer <= 0) return;
+  const alpha = (state.flashTimer / FLASH_DURATION) * 0.52;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = state.flashColor;
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.restore();
+}
+
 function drawHUD(ctx: CanvasRenderingContext2D, state: GameState) {
   const { arrow, totalRoundsWon } = state;
 
+  // Score badge
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,0.06)";
+  ctx.beginPath();
+  roundRect(ctx, 20, 20, 110, 38, 10);
+  ctx.fill();
+  ctx.restore();
+
   ctx.font = "bold 18px 'Segoe UI', sans-serif";
   ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(255,255,255,0.9)";
-  ctx.fillText(`Wins: ${totalRoundsWon}`, 30, 48);
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.shadowColor = "#4fc3f7";
+  ctx.shadowBlur = 8;
+  ctx.fillText(`★ ${totalRoundsWon}`, 38, 44);
+  ctx.shadowBlur = 0;
 
   const arrowStatus = arrow.state === "none"
     ? "READY"
     : arrow.state === "flying"
-    ? "FLYING"
+    ? "FLYING ›"
     : arrow.state === "stuck"
-    ? "STUCK — Right-click to recall"
-    : "RECALLING";
+    ? "STUCK — RMB to recall"
+    : "‹ RECALLING";
 
   ctx.font = "bold 13px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillStyle =
-    arrow.state === "flying"
-      ? "#ffeb3b"
-      : arrow.state === "stuck"
-      ? "#ff9800"
-      : arrow.state === "recalling"
-      ? "#ffaa33"
-      : "rgba(255,255,255,0.5)";
-  ctx.shadowColor = arrow.state === "recalling" ? "#ff9922" : "transparent";
-  ctx.shadowBlur = arrow.state === "recalling" ? 10 : 0;
-  ctx.fillText(arrowStatus, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 14);
+
+  const statusColor = arrow.state === "flying"
+    ? "#ffd54f"
+    : arrow.state === "stuck"
+    ? "#ffb74d"
+    : arrow.state === "recalling"
+    ? "#ffaa33"
+    : "rgba(255,255,255,0.4)";
+
+  ctx.fillStyle = statusColor;
+  if (arrow.state === "recalling") {
+    ctx.shadowColor = "#ff9922";
+    ctx.shadowBlur = 12;
+  }
+  ctx.fillText(arrowStatus, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 12);
   ctx.shadowBlur = 0;
 
-  ctx.font = "bold 12px 'Segoe UI', sans-serif";
+  ctx.font = "12px 'Segoe UI', sans-serif";
   ctx.textAlign = "right";
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
-  ctx.fillText("WASD move  •  LMB shoot  •  RMB recall", CANVAS_WIDTH - 20, CANVAS_HEIGHT - 14);
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.fillText("WASD  •  LMB shoot  •  RMB recall", CANVAS_WIDTH - 18, CANVAS_HEIGHT - 12);
 }
 
 function drawRoundOver(ctx: CanvasRenderingContext2D, state: GameState) {
@@ -358,49 +702,51 @@ function drawRoundOver(ctx: CanvasRenderingContext2D, state: GameState) {
 
   const t = Math.min(state.roundOverTimer / 0.4, 1);
   ctx.save();
-  ctx.globalAlpha = t * 0.65;
+  ctx.globalAlpha = t * 0.7;
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
   ctx.restore();
 
   ctx.save();
   ctx.globalAlpha = t;
-  const color = state.roundResult === "win" ? "#00e5ff" : "#ff4444";
-  const msg = state.roundResult === "win" ? "ELIMINATED" : "YOU'RE OUT";
+  const color = state.roundResult === "win" ? "#4fc3f7" : "#ef5350";
+  const msg = state.roundResult === "win" ? "ELIMINATED!" : "YOU'RE OUT!";
   const sub2 = state.roundResult === "win"
-    ? `Total Wins: ${state.totalRoundsWon}`
+    ? `★ Total Wins: ${state.totalRoundsWon}`
     : "Better luck next time";
 
-  ctx.font = "bold 56px 'Segoe UI', sans-serif";
+  // Big message with glow
+  ctx.font = "bold 58px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.shadowColor = color;
-  ctx.shadowBlur = 30;
+  ctx.shadowBlur = 40;
   ctx.fillStyle = color;
-  ctx.fillText(msg, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+  ctx.fillText(msg, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
 
   ctx.shadowBlur = 0;
   ctx.font = "bold 22px 'Segoe UI', sans-serif";
-  ctx.fillStyle = "rgba(255,255,255,0.8)";
-  ctx.fillText(sub2, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 30);
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillText(sub2, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 32);
 
-  ctx.font = "16px 'Segoe UI', sans-serif";
-  ctx.fillStyle = "rgba(255,255,255,0.5)";
-  ctx.fillText("Press R or Click to play again", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 65);
+  ctx.font = "15px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  ctx.fillText("Press R or Click to play again", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 66);
   ctx.restore();
 }
 
 function drawTitle(ctx: CanvasRenderingContext2D) {
-  ctx.font = "bold 26px 'Segoe UI', sans-serif";
+  ctx.save();
+  ctx.font = "bold 24px 'Segoe UI', sans-serif";
   ctx.textAlign = "left";
-  ctx.shadowColor = "#00e5ff";
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = "#00e5ff";
-  ctx.fillText("SNAPSHOT", 30, 34);
+  ctx.shadowColor = "#4fc3f7";
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = "#4fc3f7";
+  ctx.fillText("SNAPSHOT", 30, 32);
   ctx.shadowBlur = 0;
-
-  ctx.font = "12px 'Segoe UI', sans-serif";
-  ctx.fillStyle = "rgba(0,229,255,0.5)";
-  ctx.fillText("miss once. hit twice.", 30, 52);
+  ctx.font = "11px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "rgba(179,229,252,0.5)";
+  ctx.fillText("miss once. hit twice.", 30, 48);
+  ctx.restore();
 }
 
 export function render(ctx: CanvasRenderingContext2D, state: GameState) {
@@ -409,7 +755,9 @@ export function render(ctx: CanvasRenderingContext2D, state: GameState) {
   ctx.save();
   ctx.translate(state.shakeX, state.shakeY);
 
-  drawFloor(ctx);
+  drawBackground(ctx);
+  drawEdgeGlow(ctx);
+  drawAmbientParticles(ctx, state);
   drawWalls(ctx, state);
   drawRecallPath(ctx, state);
   drawArrowObj(ctx, state);
