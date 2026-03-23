@@ -82,6 +82,31 @@ export interface WallFlash {
   timer: number;
 }
 
+export interface DeathGhost {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facingX: number;
+  facingY: number;
+  color: string;
+  bodyColor: string;
+  accentColor: string;
+  glowColor: string;
+  isEnemy: boolean;
+  bounceTime: number;
+  timer: number;
+  maxTimer: number;
+}
+
+export interface DeathBurst {
+  x: number;
+  y: number;
+  color: string;
+  timer: number;
+  maxTimer: number;
+}
+
 export interface Wall extends Rect {}
 
 export type GamePhase = "playing" | "roundOver" | "paused";
@@ -95,12 +120,15 @@ export interface GameState {
   ambientParticles: AmbientParticle[];
   wallFlashes: WallFlash[];
   nearMissEffects: NearMissEffect[];
+  deathGhosts: DeathGhost[];
+  deathBursts: DeathBurst[];
   phase: GamePhase;
   shakeX: number;
   shakeY: number;
   shakeMagnitude: number;
   shakeTimer: number;
   slowMoTimer: number;
+  hitStopTimer: number;
   roundTimer: number;
   roundOverTimer: number;
   roundResult: "win" | "lose" | null;

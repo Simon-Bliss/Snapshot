@@ -730,6 +730,86 @@ function drawNearMissEffects(ctx: CanvasRenderingContext2D, state: GameState) {
   }
 }
 
+function drawDeathBursts(ctx: CanvasRenderingContext2D, state: GameState) {
+  for (const b of state.deathBursts) {
+    const progress = 1 - b.timer / b.maxTimer; // 0 → 1
+    const alpha = b.timer / b.maxTimer;          // 1 → 0
+    ctx.save();
+
+    // Bright white inner ring (fast, compact)
+    const r1 = 10 + progress * 28;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.95})`;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = "#ffffff";
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, r1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Colour outer ring (slower, larger)
+    const r2 = 18 + progress * 44;
+    ctx.strokeStyle = `rgba(${hexToRgb(b.color)}, ${alpha * 0.6})`;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, r2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Solid flash disc at very start
+    if (progress < 0.18) {
+      const discAlpha = alpha * (1 - progress / 0.18);
+      ctx.fillStyle = `rgba(255, 255, 255, ${discAlpha * 0.8})`;
+      ctx.shadowColor = "#ffffff";
+      ctx.shadowBlur = 30;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
+// Simple hex→"r, g, b" helper for rgba strings
+function hexToRgb(hex: string): string {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return `${r}, ${g}, ${b}`;
+}
+
+function drawDeathGhosts(ctx: CanvasRenderingContext2D, state: GameState) {
+  for (const g of state.deathGhosts) {
+    const alpha = Math.pow(g.timer / g.maxTimer, 0.7); // non-linear fade: hold then drop
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Slight upward drift + squash (flatten vertically as ghost falls)
+    const squashY = 1 + (1 - g.timer / g.maxTimer) * 0.35;
+    const squashX = 1 - (1 - g.timer / g.maxTimer) * 0.2;
+    ctx.translate(g.x, g.y);
+    ctx.scale(squashX, squashY);
+    ctx.translate(-g.x, -g.y);
+    drawChibiArcher(
+      ctx,
+      g.x,
+      g.y,
+      { x: g.facingX, y: g.facingY },
+      g.color,
+      g.bodyColor,
+      g.accentColor,
+      g.glowColor,
+      g.bounceTime,
+      1,   // shootSnapT = done
+      1,   // recallPullT = done
+      0,   // speed = 0 (no idle sway)
+      g.isEnemy
+    );
+    ctx.restore();
+  }
+}
+
 function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
   if (state.flashTimer <= 0) return;
   const alpha = (state.flashTimer / FLASH_DURATION) * 0.52;

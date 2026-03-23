@@ -47,6 +47,10 @@ export const TRAIL_MAX_LENGTH = 36;
 export const SLOW_MO_DURATION = 0.18;
 export const SLOW_MO_FACTOR = 0.07;
 
+export const HIT_STOP_DURATION = 0.06;
+export const DEATH_GHOST_DURATION = 0.32;
+export const DEATH_GHOST_KNOCKBACK = 130;
+
 export const SHAKE_MAGNITUDE = 10;
 export const SHAKE_DURATION = 0.28;
 

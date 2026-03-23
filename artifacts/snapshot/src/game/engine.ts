@@ -5,6 +5,8 @@ import {
   Vec2,
   Wall,
   AmbientParticle,
+  DeathGhost,
+  DeathBurst,
 } from "./types";
 import {
   PLAYER_RADIUS,
@@ -29,11 +31,20 @@ import {
   CANVAS_WIDTH,
   CANVAS_HEIGHT,
   ENEMY_COLOR,
+  ENEMY_BODY_COLOR,
+  ENEMY_GLOW,
+  ENEMY_ACCENT,
   PLAYER_COLOR,
+  PLAYER_BODY_COLOR,
+  PLAYER_GLOW,
+  PLAYER_ACCENT,
   NEAR_MISS_RADIUS,
   NEAR_MISS_STACK_MAX,
   NEAR_MISS_SPEED_BONUS,
   NEAR_MISS_EFFECT_DURATION,
+  HIT_STOP_DURATION,
+  DEATH_GHOST_DURATION,
+  DEATH_GHOST_KNOCKBACK,
 } from "./constants";
 import {
   sub,
@@ -122,12 +133,15 @@ export function createInitialState(): GameState {
     ambientParticles,
     wallFlashes: [],
     nearMissEffects: [],
+    deathGhosts: [],
+    deathBursts: [],
     phase: "playing",
     shakeX: 0,
     shakeY: 0,
     shakeMagnitude: 0,
     shakeTimer: 0,
     slowMoTimer: 0,
+    hitStopTimer: 0,
     roundTimer: 0,
     roundOverTimer: 0,
     roundResult: null,
@@ -150,12 +164,15 @@ export function resetRound(state: GameState): void {
   state.particles = [];
   state.wallFlashes = [];
   state.nearMissEffects = [];
+  state.deathGhosts = [];
+  state.deathBursts = [];
   state.phase = "playing";
   state.shakeX = 0;
   state.shakeY = 0;
   state.shakeMagnitude = 0;
   state.shakeTimer = 0;
   state.slowMoTimer = 0;
+  state.hitStopTimer = 0;
   state.roundTimer = 0;
   state.roundOverTimer = 0;
   state.roundResult = null;
@@ -355,9 +372,10 @@ function updateArrowFly(state: GameState, dt: number) {
         arrow.state = "none";
         arrow.nearZoneIds = [];
         spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT);
+        spawnDeathGhost(state, enemy.pos, { x: -arrow.dir.x, y: -arrow.dir.y }, arrow.dir, true);
         triggerShake(state);
-        triggerSlowMo(state);
         triggerFlash(state, "#ff6622");
+        state.hitStopTimer = HIT_STOP_DURATION;
         audio.eliminate();
         state.player.score++;
         state.totalRoundsWon++;
@@ -420,9 +438,10 @@ function updateArrowRecall(state: GameState, dt: number) {
       enemy.alive = false;
       arrow.nearZoneIds = [];
       spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT * 1.5);
+      spawnDeathGhost(state, enemy.pos, { x: -dir.x, y: -dir.y }, dir, true);
       triggerRecallShake(state);
-      triggerSlowMo(state);
       triggerFlash(state, "#ff6600");
+      state.hitStopTimer = HIT_STOP_DURATION;
       audio.eliminate();
       state.player.score++;
       state.totalRoundsWon++;
@@ -479,10 +498,12 @@ function updateEnemyAI(state: GameState, dt: number) {
     if (!player.alive) continue;
     if (circleCircle(enemy.pos.x, enemy.pos.y, enemy.radius, player.pos.x, player.pos.y, player.radius)) {
       player.alive = false;
+      const enemyDir = normalize(sub(player.pos, enemy.pos));
       spawnParticles(state, player.pos, PLAYER_COLOR, PARTICLE_COUNT);
+      spawnDeathGhost(state, player.pos, { x: -enemyDir.x, y: -enemyDir.y }, enemyDir, false);
       triggerShake(state);
-      triggerSlowMo(state);
       triggerFlash(state, "#ffffff");
+      state.hitStopTimer = HIT_STOP_DURATION;
       audio.eliminate();
       state.phase = "roundOver";
       state.roundResult = "lose";
@@ -578,6 +599,67 @@ function updateShake(state: GameState, dt: number) {
   }
 }
 
+function spawnDeathGhost(
+  state: GameState,
+  pos: Vec2,
+  facing: Vec2,
+  knockbackDir: Vec2,
+  isEnemy: boolean
+) {
+  const ghost: DeathGhost = {
+    x: pos.x,
+    y: pos.y,
+    vx: knockbackDir.x * DEATH_GHOST_KNOCKBACK,
+    vy: knockbackDir.y * DEATH_GHOST_KNOCKBACK,
+    facingX: facing.x,
+    facingY: facing.y,
+    color: isEnemy ? ENEMY_COLOR : PLAYER_COLOR,
+    bodyColor: isEnemy ? ENEMY_BODY_COLOR : PLAYER_BODY_COLOR,
+    accentColor: isEnemy ? ENEMY_ACCENT : PLAYER_ACCENT,
+    glowColor: isEnemy ? ENEMY_GLOW : PLAYER_GLOW,
+    isEnemy,
+    bounceTime: 0,
+    timer: DEATH_GHOST_DURATION,
+    maxTimer: DEATH_GHOST_DURATION,
+  };
+  state.deathGhosts.push(ghost);
+
+  const burst: DeathBurst = {
+    x: pos.x,
+    y: pos.y,
+    color: isEnemy ? ENEMY_COLOR : PLAYER_COLOR,
+    timer: 0.28,
+    maxTimer: 0.28,
+  };
+  state.deathBursts.push(burst);
+}
+
+function updateDeathGhosts(state: GameState, dt: number) {
+  const friction = 8;
+  for (let i = state.deathGhosts.length - 1; i >= 0; i--) {
+    const g = state.deathGhosts[i];
+    g.timer -= dt;
+    if (g.timer <= 0) {
+      state.deathGhosts.splice(i, 1);
+      continue;
+    }
+    g.vx *= Math.max(0, 1 - friction * dt);
+    g.vy *= Math.max(0, 1 - friction * dt);
+    g.x += g.vx * dt;
+    g.y += g.vy * dt;
+    g.bounceTime += dt * 3;
+  }
+}
+
+function updateDeathBursts(state: GameState, dt: number) {
+  for (let i = state.deathBursts.length - 1; i >= 0; i--) {
+    state.deathBursts[i].timer -= dt;
+    if (state.deathBursts[i].timer <= 0) {
+      state.deathBursts.splice(i, 1);
+    }
+  }
+}
+
 function updateFlash(state: GameState, dt: number) {
   if (state.flashTimer > 0) state.flashTimer -= dt;
 }
@@ -587,7 +669,22 @@ export function update(state: GameState, rawDt: number) {
 
   if (state.phase === "roundOver") {
     state.roundOverTimer += rawDt;
+
+    // Brief hit-stop freeze immediately after elimination
+    if (state.hitStopTimer > 0) {
+      state.hitStopTimer -= rawDt;
+      // During hitStop: run shake + flash so the impact flash reads, but freeze everything else
+      updateDeathGhosts(state, rawDt); // ghosts start moving right away for impact feel
+      updateDeathBursts(state, rawDt);
+      updateShake(state, rawDt);
+      updateFlash(state, rawDt);
+      return;
+    }
+
     updateParticles(state, rawDt);
+    updateDeathGhosts(state, rawDt);
+    updateDeathBursts(state, rawDt);
+    updateNearMissEffects(state, rawDt);
     updateShake(state, rawDt);
     updateFlash(state, rawDt);
     return;
