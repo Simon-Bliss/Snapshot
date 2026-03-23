@@ -53,5 +53,10 @@ export const SHAKE_DURATION = 0.28;
 export const FLASH_DURATION = 0.14;
 export const WALL_FLASH_DURATION = 0.25;
 
+export const NEAR_MISS_RADIUS = 52;
+export const NEAR_MISS_STACK_MAX = 5;
+export const NEAR_MISS_SPEED_BONUS = 0.05;
+export const NEAR_MISS_EFFECT_DURATION = 0.5;
+
 export const SCORE_FONT = "bold 22px 'Segoe UI', sans-serif";
 export const HUD_FONT = "bold 14px 'Segoe UI', sans-serif";

@@ -30,6 +30,10 @@ import {
   CANVAS_HEIGHT,
   ENEMY_COLOR,
   PLAYER_COLOR,
+  NEAR_MISS_RADIUS,
+  NEAR_MISS_STACK_MAX,
+  NEAR_MISS_SPEED_BONUS,
+  NEAR_MISS_EFFECT_DURATION,
 } from "./constants";
 import {
   sub,
@@ -72,6 +76,7 @@ function createPlayer(): Player {
     bounceTime: 0,
     shootSnapT: 1,
     recallPullT: 1,
+    nearMissStacks: 0,
   };
 }
 
@@ -85,6 +90,7 @@ function createArrow() {
     stuckAt: null as Vec2 | null,
     recallOrigin: null as Vec2 | null,
     pulseT: 0,
+    nearZoneIds: [] as number[],
   };
 }
 
@@ -115,6 +121,7 @@ export function createInitialState(): GameState {
     particles: [],
     ambientParticles,
     wallFlashes: [],
+    nearMissEffects: [],
     phase: "playing",
     shakeX: 0,
     shakeY: 0,
@@ -142,6 +149,7 @@ export function resetRound(state: GameState): void {
   state.enemies = [createEnemy(state.enemyIdCounter++)];
   state.particles = [];
   state.wallFlashes = [];
+  state.nearMissEffects = [];
   state.phase = "playing";
   state.shakeX = 0;
   state.shakeY = 0;
@@ -217,6 +225,53 @@ function triggerWallFlash(state: GameState, wallIdx: number) {
   }
 }
 
+function triggerNearMiss(state: GameState, ex: number, ey: number) {
+  state.player.nearMissStacks = Math.min(
+    state.player.nearMissStacks + 1,
+    NEAR_MISS_STACK_MAX
+  );
+  state.nearMissEffects.push({
+    x: ex, y: ey,
+    timer: NEAR_MISS_EFFECT_DURATION,
+    maxTimer: NEAR_MISS_EFFECT_DURATION,
+  });
+  audio.nearMiss();
+}
+
+// Checks each alive enemy against the arrow position.
+// Uses enter/exit zone tracking on arrow.nearZoneIds so each pass only fires once.
+function checkNearMiss(state: GameState, arrowX: number, arrowY: number) {
+  const { arrow, enemies } = state;
+  const HIT_R = 6 + ENEMY_RADIUS; // 22
+
+  for (const enemy of enemies) {
+    if (!enemy.alive) continue;
+    const dx = arrowX - enemy.pos.x;
+    const dy = arrowY - enemy.pos.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const inZone = d < NEAR_MISS_RADIUS && d > HIT_R;
+    const idx = arrow.nearZoneIds.indexOf(enemy.id);
+
+    if (inZone && idx === -1) {
+      // Entering zone
+      arrow.nearZoneIds.push(enemy.id);
+    } else if (!inZone && idx !== -1) {
+      // Exiting zone — near miss confirmed
+      arrow.nearZoneIds.splice(idx, 1);
+      triggerNearMiss(state, enemy.pos.x, enemy.pos.y);
+    }
+  }
+}
+
+function updateNearMissEffects(state: GameState, dt: number) {
+  for (let i = state.nearMissEffects.length - 1; i >= 0; i--) {
+    state.nearMissEffects[i].timer -= dt;
+    if (state.nearMissEffects[i].timer <= 0) {
+      state.nearMissEffects.splice(i, 1);
+    }
+  }
+}
+
 function resolvePlayerWallCollision(player: Player, walls: Wall[]) {
   for (const wall of walls) {
     if (!circleRect(player.pos.x, player.pos.y, player.radius, wall)) continue;
@@ -283,6 +338,7 @@ function updateArrowFly(state: GameState, dt: number) {
       };
       arrow.state = "stuck";
       arrow.stuckAt = { ...arrow.pos };
+      arrow.nearZoneIds = []; // clear zone on stick — recall is a fresh pass
       triggerWallFlash(state, i);
       audio.wallHit();
       hitWall = true;
@@ -294,8 +350,10 @@ function updateArrowFly(state: GameState, dt: number) {
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       if (circleCircle(newX, newY, 6, enemy.pos.x, enemy.pos.y, enemy.radius)) {
+        // Arrow hit — skip near miss and eliminate
         enemy.alive = false;
         arrow.state = "none";
+        arrow.nearZoneIds = [];
         spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT);
         triggerShake(state);
         triggerSlowMo(state);
@@ -314,11 +372,14 @@ function updateArrowFly(state: GameState, dt: number) {
     arrow.trail.push({ ...arrow.pos });
     if (arrow.trail.length > TRAIL_MAX_LENGTH) arrow.trail.shift();
 
+    checkNearMiss(state, newX, newY);
+
     if (
       arrow.pos.x < 0 || arrow.pos.x > CANVAS_WIDTH ||
       arrow.pos.y < 0 || arrow.pos.y > CANVAS_HEIGHT
     ) {
       arrow.state = "none";
+      arrow.nearZoneIds = [];
     }
   }
 }
@@ -335,13 +396,15 @@ function updateArrowRecall(state: GameState, dt: number) {
     arrow.trail = [];
     arrow.recallOrigin = null;
     arrow.pulseT = 0;
+    arrow.nearZoneIds = [];
     state.canShoot = true;
     return;
   }
 
   const dir = normalize(toPlayer);
-  const newX = arrow.pos.x + dir.x * ARROW_RECALL_SPEED * dt;
-  const newY = arrow.pos.y + dir.y * ARROW_RECALL_SPEED * dt;
+  const speedMult = 1 + player.nearMissStacks * NEAR_MISS_SPEED_BONUS;
+  const newX = arrow.pos.x + dir.x * ARROW_RECALL_SPEED * speedMult * dt;
+  const newY = arrow.pos.y + dir.y * ARROW_RECALL_SPEED * speedMult * dt;
 
   arrow.trail.push({ ...arrow.pos });
   if (arrow.trail.length > TRAIL_MAX_LENGTH) arrow.trail.shift();
@@ -355,6 +418,7 @@ function updateArrowRecall(state: GameState, dt: number) {
     if (!enemy.alive) continue;
     if (circleCircle(newX, newY, 6, enemy.pos.x, enemy.pos.y, enemy.radius)) {
       enemy.alive = false;
+      arrow.nearZoneIds = [];
       spawnParticles(state, enemy.pos, ENEMY_COLOR, PARTICLE_COUNT * 1.5);
       triggerRecallShake(state);
       triggerSlowMo(state);
@@ -376,6 +440,7 @@ function updateArrowRecall(state: GameState, dt: number) {
   arrow.pos.x = newX;
   arrow.pos.y = newY;
   arrow.dir = dir;
+  checkNearMiss(state, newX, newY);
 }
 
 let patrolIdx = 0;
@@ -543,6 +608,7 @@ export function update(state: GameState, rawDt: number) {
   updateEnemyAI(state, dt);
   updateParticles(state, dt);
   updateWallFlashes(state, dt);
+  updateNearMissEffects(state, dt);
   updateShake(state, rawDt);
   updateFlash(state, rawDt);
 
@@ -550,8 +616,9 @@ export function update(state: GameState, rawDt: number) {
     const { arrow, player } = state;
     if (arrow.state === "none") {
       const dir = normalize(sub(state.mousePos, player.pos));
+      const speedMult = 1 + player.nearMissStacks * NEAR_MISS_SPEED_BONUS;
       arrow.pos = { ...player.pos };
-      arrow.vel = scale(dir, ARROW_SPEED);
+      arrow.vel = scale(dir, ARROW_SPEED * speedMult);
       arrow.dir = dir;
       arrow.state = "flying";
       arrow.trail = [];

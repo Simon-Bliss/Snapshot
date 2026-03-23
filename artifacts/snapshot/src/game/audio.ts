@@ -117,6 +117,12 @@ export const audio = {
     setTimeout(() => playTone(440, "sine", 0.18, 0.1), 100);
   },
 
+  nearMiss() {
+    // Brief, tense whoosh — pure tones, zero allocation
+    playToneGlide(700, 180, "sawtooth", 0.13, 0.07);
+    playTone(360, "sine", 0.09, 0.04);
+  },
+
   wallHit() {
     playNoise(0.08, 0.12, 1500);
     playTone(200, "square", 0.06, 0.1, 300);

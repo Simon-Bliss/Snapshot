@@ -689,6 +689,47 @@ function drawParticles(ctx: CanvasRenderingContext2D, state: GameState) {
   }
 }
 
+function drawNearMissEffects(ctx: CanvasRenderingContext2D, state: GameState) {
+  for (const effect of state.nearMissEffects) {
+    const progress = 1 - effect.timer / effect.maxTimer; // 0 → 1
+    const alpha = effect.timer / effect.maxTimer;        // 1 → 0
+
+    ctx.save();
+
+    // Outer expanding ring
+    const r1 = 20 + progress * 40;
+    ctx.strokeStyle = `rgba(255, 220, 80, ${alpha * 0.7})`;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = "#ffcc44";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(effect.x, effect.y, r1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner faster ring
+    const r2 = 14 + progress * 24;
+    ctx.strokeStyle = `rgba(255, 255, 160, ${alpha * 0.9})`;
+    ctx.lineWidth = 1.5;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(effect.x, effect.y, r2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Centre flash dot
+    if (progress < 0.25) {
+      const dotAlpha = alpha * (1 - progress / 0.25);
+      ctx.fillStyle = `rgba(255, 255, 200, ${dotAlpha})`;
+      ctx.shadowColor = "#ffffff";
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.arc(effect.x, effect.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
 function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
   if (state.flashTimer <= 0) return;
   const alpha = (state.flashTimer / FLASH_DURATION) * 0.52;
@@ -696,6 +737,41 @@ function drawFlash(ctx: CanvasRenderingContext2D, state: GameState) {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = state.flashColor;
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.restore();
+}
+
+function drawNearMissHUD(ctx: CanvasRenderingContext2D, state: GameState) {
+  const stacks = state.player.nearMissStacks;
+  const maxStacks = 5;
+  const pipR = 5;
+  const pipGap = 14;
+  const startX = 22;
+  const y = 72;
+
+  ctx.save();
+  for (let i = 0; i < maxStacks; i++) {
+    const px = startX + i * pipGap;
+    const filled = i < stacks;
+    if (filled) {
+      ctx.shadowColor = "#ffcc44";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#ffd54f";
+    } else {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255,255,255,0.15)";
+    }
+    ctx.beginPath();
+    ctx.arc(px, y, pipR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (stacks > 0) {
+    ctx.shadowBlur = 0;
+    ctx.font = "bold 11px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255,213,79,0.8)";
+    const pct = Math.round(stacks * 5);
+    ctx.fillText(`+${pct}% spd`, startX + maxStacks * pipGap + 2, y + 4);
+  }
   ctx.restore();
 }
 
@@ -717,6 +793,8 @@ function drawHUD(ctx: CanvasRenderingContext2D, state: GameState) {
   ctx.shadowBlur = 8;
   ctx.fillText(`★ ${totalRoundsWon}`, 38, 44);
   ctx.shadowBlur = 0;
+
+  drawNearMissHUD(ctx, state);
 
   const arrowStatus = arrow.state === "none"
     ? "READY"
@@ -816,6 +894,7 @@ export function render(ctx: CanvasRenderingContext2D, state: GameState) {
   drawRecallPath(ctx, state);
   drawArrowObj(ctx, state);
   drawParticles(ctx, state);
+  drawNearMissEffects(ctx, state);
   drawPlayer(ctx, state);
   drawEnemies(ctx, state);
 

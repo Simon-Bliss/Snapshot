@@ -20,6 +20,7 @@ export interface Player {
   bounceTime: number;
   shootSnapT: number;
   recallPullT: number;
+  nearMissStacks: number;
 }
 
 export type ArrowState = "flying" | "stuck" | "recalling" | "none";
@@ -33,6 +34,7 @@ export interface Arrow {
   stuckAt: Vec2 | null;
   recallOrigin: Vec2 | null;
   pulseT: number;
+  nearZoneIds: number[];
 }
 
 export type EnemyState = "patrolling" | "chasing" | "dead";
@@ -68,6 +70,13 @@ export interface AmbientParticle {
   phase: number;
 }
 
+export interface NearMissEffect {
+  x: number;
+  y: number;
+  timer: number;
+  maxTimer: number;
+}
+
 export interface WallFlash {
   wallIdx: number;
   timer: number;
@@ -85,6 +94,7 @@ export interface GameState {
   particles: Particle[];
   ambientParticles: AmbientParticle[];
   wallFlashes: WallFlash[];
+  nearMissEffects: NearMissEffect[];
   phase: GamePhase;
   shakeX: number;
   shakeY: number;
